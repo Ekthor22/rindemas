@@ -6,21 +6,26 @@ const money=n=>CLP.format(Math.round(+n||0));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fdate=s=>s?s.split('-').reverse().join('/'):'';
-/* Categorías = columnas D..J de la hoja Matriz Detalle */
-const CATS=[['Combustible','D',80000],['Estacionamiento','E',10000],['Peaje / Pasajes','F',150000],['Alimentación','G',15000],['Librería','H',20000],['Otros','I',30000],['Alojamiento','J',70000]];
-const DEFCFG={cats:CATS.map(([n,col,lim])=>({n,col,lim})),ccs:['Comercial','Ventas Terreno','Administración','Logística'],dias:60};
-const S={me:null,perfil:null,admin:false,mode:'',gastos:{},aprob:{},ant:{},nom:{},cfg:DEFCFG,names:{},visitas:{},xcfg:{},gh:{repo:'',token:'',branch:'main'}};
+/* RindeMás · app personal de rendición de gastos de jefatura */
+const CATS=[['Combustible','D'],['Estacionamiento','E'],['Peaje / Pasajes','F'],['Alimentación','G'],['Librería','H'],['Otros','I'],['Alojamiento','J']];
+const DEFCFG={cats:CATS.map(([n,col])=>({n,col})),dias:60};
+const S={me:'yo',perfil:null,gastos:{},cfg:DEFCFG,visitas:{},xcfg:{},gh:{repo:'',token:'',branch:'main'}};
 let CART=null,COB=null;
 let editId=null,draft=null;
-const VIEWS=[['inicio','Inicio'],['nueva','Rendir gasto'],['mis','Mis rendiciones'],['visitas','Plan de visitas'],['planilla','Planilla Excel'],['fondos','Fondos por rendir'],['enviar','Enviar / recibir'],['aprobar','Aprobar',1],['nomina','Nómina de pago',1],['reportes','Reportes',1],['politicas','Políticas',1],['perfil','Mi perfil']];
-const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3000)};
-const name=id=>id===S.me?(S.perfil?.nombre||'Tú'):(S.names[id]||'Colaborador');
+const after={};
+const VIEWS=[['inicio','Inicio'],['nueva','Subir boleta'],['mis','Mis gastos'],['visitas','Plan de visitas'],['planilla','Planilla Excel'],['perfil','Configuración']];
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3200)};
+const num=v=>String(v??'').replace(/[^\d]/g,'');
+const mesDe=f=>(f||'').slice(0,7);
+const MESN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const mesTxt=m=>m?MESN[+m.slice(5,7)-1]+' '+m.slice(0,4):'';
+const finMes=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(Date.UTC(y,mm,0));return d.toISOString().slice(0,10)};
 
-/* ---------- almacenamiento local: datos en localStorage, fotos en IndexedDB ---------- */
+/* ---------- almacenamiento local: datos en localStorage, fotos y bases en IndexedDB ---------- */
 const LS='rindemas_v1';
-function save(){try{localStorage.setItem(LS,JSON.stringify({perfil:S.perfil,gastos:S.gastos,aprob:S.aprob,ant:S.ant,nom:S.nom,cfg:S.cfg,names:S.names,mode:S.mode,visitas:S.visitas,xcfg:S.xcfg,gh:S.gh}))}catch(e){toast('Memoria del navegador llena: exporta un respaldo')}}
-function load(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d)Object.assign(S,d,{cfg:d.cfg||DEFCFG,visitas:d.visitas||{},xcfg:d.xcfg||{},gh:d.gh||S.gh})}catch{}
-  if(!S.cfg.cats||!S.cfg.cats.every(c=>c.col)){const old=S.cfg.cats||[];S.cfg={...S.cfg,cats:DEFCFG.cats.map(c=>({...c,lim:(old.find(o=>o.n===c.n)||c).lim}))}}}
+function save(){try{localStorage.setItem(LS,JSON.stringify({perfil:S.perfil,gastos:S.gastos,cfg:S.cfg,visitas:S.visitas,xcfg:S.xcfg,gh:S.gh}))}catch(e){toast('Memoria del navegador llena: exporta un respaldo')}}
+function load(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){S.perfil=d.perfil||null;S.gastos=d.gastos||{};S.visitas=d.visitas||{};S.xcfg=d.xcfg||{};S.gh=d.gh||S.gh;S.cfg={...DEFCFG,dias:d.cfg?.dias||60}}}catch{}
+  for(const g of Object.values(S.gastos)){g.uid='yo';if(!S.cfg.cats.some(c=>c.n===g.cat))g.cat='Otros'}}
 let idbP=null;
 function idb(){return idbP||(idbP=new Promise((res,rej)=>{const r=indexedDB.open('rindemas',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('imgs'))d.createObjectStore('imgs');if(!d.objectStoreNames.contains('files'))d.createObjectStore('files')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
 async function imgPut(id,d){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('imgs','readwrite');t.objectStore('imgs').put(d,id);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
@@ -37,71 +42,13 @@ let _dm=null,_dmKey='';
 function deudas(corte){corte=corte||today();if(_dm&&_dmKey===corte)return _dm;const m={};for(const d of COB?.docs||[]){const [cod,saldo,ven]=d;if(saldo<=0)continue;const x=m[cod]||(m[cod]={total:0,venc:0,docs:0,dias:0});x.total+=saldo;if(ven<corte){x.venc+=saldo;x.docs++;x.dias=Math.max(x.dias,Math.round((new Date(corte)-new Date(ven))/864e5))}}_dm=m;_dmKey=corte;return m}
 const comunas=()=>[...new Set((CART?.clientes||[]).map(c=>c[4]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
 
-/* ---------- estado derivado ---------- */
-function paidSet(){const p={};for(const n of Object.values(S.nom))for(const g of n.ids||[])p[g]=n;return p}
-function estado(id,g){if(paidSet()[id])return 'pagada';const a=S.aprob[id];if(!a)return 'pendiente';if(g&&g.editado&&a.fecha&&g.editado>a.fecha)return 'pendiente';return a.estado||'pendiente'}
-function alertas(id,g){
-  const a=[],cat=S.cfg.cats.find(c=>c.n===g.cat);
-  if(cat&&cat.lim&&+g.monto>cat.lim)a.push('Sobre política ('+money(cat.lim)+')');
-  if(!nImg(g))a.push('Sin respaldo');
-  const dd=(new Date(today())-new Date(g.fecha))/864e5;if(dd>(S.cfg.dias||60))a.push('Documento de más de '+(S.cfg.dias||60)+' días');
-  if(dd<0)a.push('Fecha futura');
-  for(const [oid,o] of Object.entries(S.gastos)){if(oid===id||estado(oid,o)==='rechazada')continue;
-    const sameDoc=g.folio&&o.folio&&String(g.folio)===String(o.folio)&&(g.rut||'')===(o.rut||'');
-    const same=+o.monto===+g.monto&&o.fecha===g.fecha&&(o.comercio||'').toLowerCase()===(g.comercio||'').toLowerCase();
-    if(sameDoc||same){a.push('Posible duplicado');break}}
-  return a}
-function antSaldo(aid){const a=S.ant[aid];if(!a)return {monto:0,usado:0,saldo:0};let u=0;for(const [id,g] of Object.entries(S.gastos))if(g.ant===aid&&estado(id,g)!=='rechazada')u+=+g.monto;return {monto:+a.monto,usado:u,saldo:+a.monto-u}}
-const antEstado=aid=>S.aprob['a_'+aid]?.estado||'pendiente';
-const mine=()=>Object.entries(S.gastos).filter(([,g])=>g.uid===S.me).sort((a,b)=>(b[1].fecha||'').localeCompare(a[1].fecha||''));
-const isAdminView=()=>S.admin&&S.mode==='admin';
-
-/* ---------- navegación ---------- */
-function cur(){const h=location.hash.slice(1);const v=VIEWS.find(x=>x[0]===h);if(!v||(v[2]&&!isAdminView()))return 'inicio';return h}
-function drawNav(){const c=cur();const pend=Object.entries(S.gastos).filter(([id,g])=>estado(id,g)==='pendiente'&&g.uid!==S.me).length+Object.keys(S.ant).filter(a=>antEstado(a)==='pendiente'&&S.ant[a].uid!==S.me).length;
-  const porEnviar=mine().filter(([i,g])=>!g.enviado&&estado(i,g)==='pendiente').length;
-  $('#nav').innerHTML=VIEWS.filter(v=>!v[2]||isAdminView()).map(([k,l])=>`<a href="#${k}" class="${k===c?'on':''}">${l}${k==='aprobar'&&pend?`<span class="n">${pend}</span>`:''}${k==='enviar'&&porEnviar&&!S.admin?`<span class="n">${porEnviar}</span>`:''}</a>`).join('');
-  $('#whoName').textContent=name(S.me)+(S.admin?' · Aprobador':' · Colaborador');
-  $('#roleSw').innerHTML=S.admin?`<button class="btn gh" id="sw" style="min-height:36px;font-size:13px">Ver como ${S.mode==='admin'?'colaborador':'aprobador'}</button>`:''}
-let lastView='';
-function render(force){if(!S.perfil){setup();return}const v=cur();drawNav();if(v==='nueva'&&lastView==='nueva'&&!force)return;lastView=v;
-  const fn={inicio:vInicio,nueva:vNueva,mis:vMis,visitas:vVisitas,planilla:vPlanilla,fondos:vFondos,enviar:vEnviar,aprobar:vAprobar,nomina:vNomina,reportes:vReportes,politicas:vPoliticas,perfil:vPerfil}[v];$('#app').innerHTML=fn();after[v]&&after[v]()}
-const after={};
-
-/* ---------- primer uso ---------- */
-function setup(){$('#nav').innerHTML='';$('#whoName').textContent='';$('#roleSw').innerHTML='';
-  $('#app').innerHTML=`<div class="slipw"><form class="slip" id="fS"><h2>Bienvenido a RindeMás</h2><p style="color:#4a4f66;margin:8px 0 0">Tus rendiciones quedan guardadas en este teléfono. Las envías a tu aprobador como archivo por WhatsApp o correo.</p><div class="dash"></div>
-  <div class="f1"><label for="sN">Tu nombre</label><input id="sN" required autocomplete="name"></div>
-  <div class="f1"><label for="sR">Rol</label><select id="sR"><option value="colaborador">Colaborador (rindo gastos)</option><option value="aprobador">Aprobador (apruebo y pago)</option></select></div>
-  <button class="btn" style="background:#0b1433;color:var(--y)">Comenzar</button>
-  <p style="font-size:13px;color:#6b6f82;margin:12px 0 0">¿Cambiaste de teléfono? <a href="#" id="sImp" style="color:#3b4fd8">Restaurar respaldo</a></p></form></div>`;
-  $('#fS').onsubmit=e=>{e.preventDefault();const n=$('#sN').value.trim();if(!n)return;S.perfil={id:uid(),nombre:n,rol:$('#sR').value};boot();save();location.hash='#inicio';render(true)};
-  $('#sImp').onclick=e=>{e.preventDefault();$('#imp').click()}}
-function boot(){S.me=S.perfil.id;S.admin=S.perfil.rol==='aprobador';if(!S.admin)S.mode='colab';else if(!S.mode)S.mode='admin'}
-
-/* ---------- filas ---------- */
-function gRow(id,g,showWho){const e=estado(id,g),al=alertas(id,g);const ini=(g.cat||'?').slice(0,2).toUpperCase();
-  return `<div class="row" tabindex="0" data-g="${esc(id)}"><div class="ic">${esc(ini)}</div><div class="tx"><b>${esc(g.comercio||g.cat)}</b><small>${showWho?esc(name(g.uid))+' · ':''}${esc(fdate(g.fecha))} · ${esc(g.cat)} · ${esc(g.cc||'')}</small><div><span class="pill p-${e}">${e[0].toUpperCase()+e.slice(1)}</span> ${g.ant?'<span class="pill p-anticipo">Con anticipo</span> ':''}${g.uid===S.me&&!g.enviado&&e==='pendiente'&&!S.admin?'<span class="pill p-anticipo">Sin enviar</span> ':''}${al.map(a=>`<span class="al">⚠ ${esc(a)}</span>`).join('')}</div></div><div class="am">${money(g.monto)}</div></div>`}
-
-/* ---------- vistas ---------- */
-function vInicio(){
-  const m=mine();let pend=0,apr=0,pag=0,rech=0;for(const [id,g] of m){const e=estado(id,g);if(e==='pendiente')pend+=+g.monto;else if(e==='aprobada'&&!g.ant)apr+=+g.monto;else if(e==='pagada')pag+=+g.monto;else if(e==='rechazada')rech++}
-  const ants=Object.entries(S.ant).filter(([a,x])=>x.uid===S.me&&antEstado(a)==='aprobada');const fondo=ants.reduce((s,[a])=>s+antSaldo(a).saldo,0);
-  const sinEnv=m.filter(([i,g])=>!g.enviado&&estado(i,g)==='pendiente').length;
-  return `<div class="hero"><div class="big"><div class="lbl">Por reembolsarte (aprobado, aún sin pago)</div><div class="fig1">${money(apr)}</div><div class="bar"><a class="btn pri" href="#nueva">+ Rendir un gasto</a>${!S.admin&&sinEnv?`<a class="btn gh" href="#enviar">Enviar ${sinEnv} a aprobación</a>`:'<a class="btn gh" href="#mis">Ver mis rendiciones</a>'}</div></div>
-  <div class="kpis"><div class="kpi"><div class="v">${money(pend)}</div><div class="l">En revisión</div></div><div class="kpi"><div class="v">${money(pag)}</div><div class="l">Pagado</div></div><div class="kpi"><div class="v">${money(fondo)}</div><div class="l">Fondos por rendir</div></div><div class="kpi"><div class="v">${rech}</div><div class="l">Rechazadas</div></div></div></div>
-  <div class="grid2"><div class="panel"><h3>Últimos gastos</h3>${m.slice(0,5).map(([i,g])=>gRow(i,g)).join('')||'<div class="empty">Aún no rindes gastos. Toma una foto de tu boleta y RindeMás lee los datos.</div>'}</div>
-  ${isAdminView()?adminSummary():`<div class="panel"><h3>Cómo funciona</h3><ol style="margin:0;padding-left:20px;color:var(--mut)"><li>Toma la foto de la boleta: RindeMás lee monto, fecha, RUT y folio.</li><li>Revisa los datos, elige categoría y centro de costo.</li><li>En "Enviar / recibir" mandas el archivo a tu aprobador por WhatsApp o correo.</li><li>Él te devuelve la resolución y ves qué se aprobó y pagó.</li></ol></div>`}</div>`}
-function adminSummary(){const all=Object.entries(S.gastos);const p=all.filter(([i,g])=>estado(i,g)==='pendiente'&&g.uid!==S.me);const a=all.filter(([i,g])=>estado(i,g)==='aprobada'&&!g.ant);
-  return `<div class="panel"><h3>Equipo</h3><div class="kpis"><div class="kpi"><div class="v">${p.length}</div><div class="l">Por aprobar · ${money(p.reduce((s,[,g])=>s+ +g.monto,0))}</div></div><div class="kpi"><div class="v">${money(a.reduce((s,[,g])=>s+ +g.monto,0))}</div><div class="l">Listo para nómina</div></div></div><div class="bar" style="margin-top:14px"><a class="btn pri" href="#enviar">Importar rendiciones</a><a class="btn gh" href="#aprobar">Revisar pendientes</a></div></div>`}
-
+function dl(blob,fname){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
 function vNueva(){
-  const g=editId?S.gastos[editId]:null;draft=draft||(g?{...g,items:[...(g.items||[])]}:{fecha:today(),tipo:'Boleta',cat:'',cc:S.cfg.ccs[0]||'',monto:'',neto:'',iva:'',exento:'',comercio:'',rut:'',giro:'',dirE:'',folio:'',loc:'',desc:'',ant:'',items:[],texto:'',fuente:'',_imgs:[]});
+  const g=editId?S.gastos[editId]:null;draft=draft||(g?{...g,items:[...(g.items||[])]}:{fecha:today(),tipo:'Boleta',cat:'',monto:'',neto:'',iva:'',exento:'',comercio:'',rut:'',giro:'',dirE:'',folio:'',loc:'',desc:'',ant:'',items:[],texto:'',fuente:'',_imgs:[]});
   if(!draft._imgs)draft._imgs=[];
-  const ants=Object.entries(S.ant).filter(([a,x])=>x.uid===S.me&&antEstado(a)==='aprobada');
-  const o=(arr,v)=>arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+    const o=(arr,v)=>arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
   const thumbs=draft._imgs.map((u,i)=>`<div class="th"><img src="${esc(u)}" alt="Foto ${i+1}"><button type="button" class="thx" data-rmimg="${i}" aria-label="Quitar foto">✕</button></div>`).join('');
-  return `<div class="slipw"><form class="slip" id="fG"><h2>${editId?'Editar rendición':'Rendir un gasto'}</h2>
+  return `<div class="slipw"><form class="slip" id="fG"><h2>${editId?'Editar boleta':'Subir boleta'}</h2>
   <div class="dash"></div>
   <div class="stp">1 · Categoría</div>
   <div class="chips" role="radiogroup" aria-label="Categoría">${S.cfg.cats.map(c=>`<button type="button" class="chip ${draft.cat===c.n?'on':''}" data-cat="${esc(c.n)}" role="radio" aria-checked="${draft.cat===c.n}">${esc(c.n)}</button>`).join('')}</div>
@@ -118,33 +65,29 @@ function vNueva(){
   <div class="f2"><div><label for="gN">Folio / N° documento</label><input id="gN" value="${esc(draft.folio)}" inputmode="numeric"></div><div><label for="gL">Localización (comuna)</label><input id="gL" value="${esc(draft.loc)}" list="dlCom" placeholder="Ej. Linares"></div></div>
   <div class="f2"><div><label for="gNe">Neto</label><input id="gNe" value="${esc(draft.neto)}" inputmode="numeric"></div><div><label for="gI">IVA</label><input id="gI" value="${esc(draft.iva)}" inputmode="numeric"></div></div>
   <div class="f2"><div><label for="gX0">Exento</label><input id="gX0" value="${esc(draft.exento)}" inputmode="numeric"></div><div><label for="gM">Monto total (CLP)</label><input id="gM" value="${esc(draft.monto)}" inputmode="numeric" required></div></div>
-  <div class="f1"><label for="gO">Centro de costo</label><select id="gO">${o(S.cfg.ccs,draft.cc)}</select></div>
-  ${ants.length?`<div class="f1"><label for="gA">Descontar de anticipo</label><select id="gA"><option value="">No, pedir reembolso</option>${ants.map(([a,x])=>`<option value="${esc(a)}" ${draft.ant===a?'selected':''}>${esc(x.motivo)} · saldo ${money(antSaldo(a).saldo)}</option>`).join('')}</select></div>`:''}
   <div class="f1"><label for="gD">Motivo del gasto</label><textarea id="gD" placeholder="Ej. Visita a cliente en Linares">${esc(draft.desc)}</textarea></div>
   ${draft.items.length||draft.texto?`<details class="f1"><summary style="cursor:pointer;font-weight:600;color:#3b4fd8">Detalle leído del documento (${draft.items.length} ítems)</summary>${draft.items.length?`<table style="font-size:14px;margin-top:8px">${draft.items.map(it=>`<tr><td style="border-color:#e2dccb">${esc(it.d)}</td><td class="n" style="border-color:#e2dccb">${it.m?money(it.m):''}</td></tr>`).join('')}</table>`:''}${draft.texto?`<pre style="white-space:pre-wrap;font-size:12px;background:#fff;border:1px solid #e2dccb;border-radius:8px;padding:8px;max-height:220px;overflow:auto">${esc(draft.texto)}</pre>`:''}</details>`:''}
   <datalist id="dlCom">${comunas().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
   <div id="pol"></div>
   <div class="dash"></div>
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap"><div><div style="font-size:13px;color:#6b6f82">Total a rendir</div><div class="tot" id="gTot">${money(draft.monto)}</div></div><div class="bar"><button type="button" class="btn gh" id="gX" style="color:var(--pink);border-color:#cfc9b8">Cancelar</button><button class="btn pri" id="gS" style="background:#0b1433;color:var(--y)">${editId?'Guardar cambios':'Guardar rendición'}</button></div></div>
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap"><div><div style="font-size:13px;color:#6b6f82">Total a rendir</div><div class="tot" id="gTot">${money(draft.monto)}</div></div><div class="bar"><button type="button" class="btn gh" id="gX" style="color:var(--pink);border-color:#cfc9b8">Cancelar</button><button class="btn pri" id="gS" style="background:#0b1433;color:var(--y)">${editId?'Guardar cambios':'Guardar boleta'}</button></div></div>
   </form></div>`}
-const num=v=>String(v??'').replace(/[^\d]/g,'');
 after.nueva=()=>{
   const f=$('#fG');const sync=()=>{draft.tipo=$('#gT').value;draft.fecha=$('#gF').value;draft.comercio=$('#gC').value.trim();draft.rut=$('#gR').value.trim();draft.giro=$('#gG').value.trim();draft.dirE=$('#gE').value.trim();draft.folio=$('#gN').value.trim();draft.loc=$('#gL').value.trim();
-    draft.neto=num($('#gNe').value);draft.iva=num($('#gI').value);draft.exento=num($('#gX0').value);draft.monto=num($('#gM').value);draft.cat=$('#gK').value;draft.cc=$('#gO').value;draft.desc=$('#gD').value.trim();draft.ant=$('#gA')?.value||'';
-    $('#gTot').textContent=money(draft.monto);const al=alertas(editId||'_new',{...draft,nimg:draft._imgs.length});$('#pol').innerHTML=al.length&&draft.monto?`<div class="warn">${al.map(esc).join(' · ')}. Puedes guardarlo igual; tu aprobador lo verá marcado.</div>`:''};
+    draft.neto=num($('#gNe').value);draft.iva=num($('#gI').value);draft.exento=num($('#gX0').value);draft.monto=num($('#gM').value);draft.cat=$('#gK').value;draft.desc=$('#gD').value.trim();
+    $('#gTot').textContent=money(draft.monto);const al=alertas(editId||'_new',{...draft,nimg:draft._imgs.length});$('#pol').innerHTML=al.length&&draft.monto?`<div class="warn">${al.map(esc).join(' · ')}. Puedes guardarla igual.</div>`:''};
   f.addEventListener('input',sync);f.addEventListener('change',sync);sync();
   document.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{$('#gK').value=b.dataset.cat;document.querySelectorAll('[data-cat]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-checked',x===b)});sync()});
   document.querySelectorAll('[data-rmimg]').forEach(b=>b.onclick=()=>{draft._imgs.splice(+b.dataset.rmimg,1);lastView='';render(true)});
   $('#bCam').onclick=()=>$('#cam').click();$('#bGal').onclick=()=>$('#file').click();
   $('#drop').ondragover=e=>e.preventDefault();$('#drop').ondrop=e=>{e.preventDefault();const fl=e.dataTransfer.files[0];fl&&takeFile(fl)};
-  $('#gX').onclick=()=>{draft=null;editId=null;location.hash='#mis'};
+  $('#gX').onclick=()=>{draft=null;editId=null;location.hash='#inicio'};
   f.onsubmit=async e=>{e.preventDefault();sync();if(!draft.cat){toast('Elige la categoría del gasto');return}if(!draft.monto||!draft.fecha||!draft.comercio){toast('Completa comercio, fecha y monto');return}
     const id=editId||uid();const prev=editId?S.gastos[editId]:null;$('#gS').disabled=true;
     try{await setImgs(id,draft._imgs,prev?nImg(prev):0)}catch{toast('No se pudo guardar la foto');$('#gS').disabled=false;return}
-    const keep=['tipo','fecha','comercio','rut','giro','dirE','folio','loc','cat','cc','desc','texto','fuente'];const obj={uid:prev?.uid||S.me,uname:prev?.uname||S.perfil.nombre};keep.forEach(k=>obj[k]=draft[k]||'');
-    Object.assign(obj,{ghPath:prev?.ghPath||'',ghN:prev?.ghN||0,monto:+draft.monto,neto:+draft.neto||0,iva:+draft.iva||0,exento:+draft.exento||0,ant:draft.ant||'',items:draft.items||[],nimg:draft._imgs.length,creado:prev?.creado||new Date().toISOString(),editado:prev?new Date().toISOString():'',enviado:'',gh:''});
-    if(S.admin&&obj.uid===S.me)obj.enviado=new Date().toISOString();
-    S.gastos[id]=obj;save();draft=null;editId=null;toast('Rendición guardada');ghSync(id);location.hash=S.admin?'#mis':'#enviar'}};
+    const keep=['tipo','fecha','comercio','rut','giro','dirE','folio','loc','cat','desc','texto','fuente'];const obj={uid:'yo'};keep.forEach(k=>obj[k]=draft[k]||'');
+    Object.assign(obj,{ghPath:prev?.ghPath||'',ghN:prev?.ghN||0,monto:+draft.monto,neto:+draft.neto||0,iva:+draft.iva||0,exento:+draft.exento||0,items:draft.items||[],nimg:draft._imgs.length,creado:prev?.creado||new Date().toISOString(),editado:prev?new Date().toISOString():'',gh:ghOn()?'pend':''});
+    S.gastos[id]=obj;save();draft=null;editId=null;toast(ghOn()?'Boleta guardada · subiendo a GitHub y al Excel del mes':'Boleta guardada en el teléfono');ghSync(id);location.hash='#inicio'}};
 
 /* ---------- foto + lectura del documento: timbre PDF417 del SII + OCR (Tesseract) ---------- */
 async function shrink(file,max,q){const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
@@ -212,132 +155,6 @@ function parseDoc(t){const T=t.replace(/[|]/g,' ').replace(/[“”]/g,'"');cons
   return v}
 $('#file').onchange=$('#cam').onchange=e=>{const fl=e.target.files[0];e.target.value='';fl&&takeFile(fl)};
 
-let fMis='todas';
-function vMis(){const m=mine().filter(([i,g])=>fMis==='todas'||estado(i,g)===fMis);
-  return `<h2 style="margin-bottom:14px">Mis rendiciones</h2><div class="fil"><select id="fM" aria-label="Filtrar">${['todas','pendiente','aprobada','rechazada','pagada'].map(x=>`<option value="${x}" ${x===fMis?'selected':''}>${x==='todas'?'Todas':x[0].toUpperCase()+x.slice(1)}</option>`).join('')}</select><a class="btn pri" href="#nueva">+ Rendir gasto</a></div>
-  <div class="panel">${m.map(([i,g])=>gRow(i,g)).join('')||'<div class="empty">No hay rendiciones en este estado.</div>'}</div>`}
-after.mis=()=>{$('#fM').onchange=e=>{fMis=e.target.value;render()}};
-
-function vFondos(){const list=Object.entries(S.ant).filter(([a,x])=>isAdminView()||x.uid===S.me).sort((a,b)=>(b[1].fecha||'').localeCompare(a[1].fecha||''));
-  return `<div class="grid2"><div class="panel"><h3>${isAdminView()?'Anticipos del equipo':'Mis anticipos'}</h3>${list.map(([a,x])=>{const e=antEstado(a),s=antSaldo(a);const pct=s.monto?Math.min(100,s.usado/s.monto*100):0;
-    return `<div class="row" style="cursor:default;display:block"><div style="display:flex;justify-content:space-between;gap:10px"><div><b>${esc(x.motivo)}</b><br><small style="color:var(--mut)">${isAdminView()?esc(name(x.uid))+' · ':''}${esc(fdate(x.fecha))}</small> <span class="pill p-${e}">${e[0].toUpperCase()+e.slice(1)}</span></div><div class="am">${money(x.monto)}</div></div>
-    ${e==='aprobada'?`<div class="hb" style="margin-top:8px"><div class="t"><span>Rendido ${money(s.usado)}</span><span>${s.saldo>=0?'Saldo por rendir '+money(s.saldo):'Excedido '+money(-s.saldo)}</span></div><div class="tr"><i class="${s.saldo<0?'ov':''}" style="width:${pct}%"></i></div></div>`:''}
-    ${isAdminView()&&e==='pendiente'?`<div class="bar" style="margin-top:8px"><button class="btn ok" data-aa="${esc(a)}" data-v="aprobada">Aprobar</button><button class="btn no" data-aa="${esc(a)}" data-v="rechazada">Rechazar</button></div>`:''}</div>`}).join('')||'<div class="empty">Sin anticipos registrados.</div>'}</div>
-  <div class="slipw"><form class="slip" id="fA"><h3>${S.admin?'Registrar anticipo propio':'Solicitar anticipo'}</h3><div class="dash"></div><div class="f1"><label for="aM">Monto (CLP)</label><input id="aM" inputmode="numeric" required></div><div class="f1"><label for="aD">Motivo</label><input id="aD" placeholder="Ej. Gira zona sur 3 al 6 de diciembre" required></div><button class="btn pri" style="background:#0b1433;color:var(--y)">Guardar solicitud</button><p style="font-size:13px;color:#6b6f82;margin:10px 0 0">La solicitud viaja con tu próximo envío. Los gastos descontados del anticipo no se reembolsan en nómina.</p></form></div></div>`}
-after.fondos=()=>{$('#fA').onsubmit=e=>{e.preventDefault();const m=+$('#aM').value.replace(/[^\d]/g,'');const d=$('#aD').value.trim();if(!m||!d)return;S.ant[uid()]={uid:S.me,uname:S.perfil.nombre,monto:m,motivo:d,fecha:today(),enviado:''};save();toast('Anticipo registrado');render()};
-  document.querySelectorAll('[data-aa]').forEach(b=>b.onclick=()=>{decide('a_'+b.dataset.aa,b.dataset.v,'');render()})};
-function decide(key,v,com){S.aprob[key]={estado:v,com:com||'',por:S.me,porN:S.perfil.nombre,fecha:new Date().toISOString()};save();toast(v==='aprobada'?'Aprobado':'Rechazado')}
-
-/* ---------- envío y recepción por archivo ---------- */
-async function shareFile(obj,fname){const blob=new Blob([JSON.stringify(obj)],{type:'application/json'});const file=new File([blob],fname,{type:'application/json'});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'RindeMás',text:'Archivo RindeMás: ábrelo en la app con "Importar archivo".'});return true}}catch(e){if(e.name==='AbortError')return false}
-  dl(blob,fname);return true}
-function dl(blob,fname){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
-async function withImgs(entries){const out={};for(const [id,g] of entries){out[id]={...g};if(nImg(g))out[id]._imgs=await getImgs(id,g)}return out}
-function vEnviar(){const sinEnv=mine().filter(([i,g])=>!g.enviado&&estado(i,g)==='pendiente');const antSin=Object.entries(S.ant).filter(([,a])=>a.uid===S.me&&!a.enviado);
-  const colabs=[...new Set(Object.values(S.gastos).filter(g=>g.uid!==S.me).map(g=>g.uid).concat(Object.values(S.ant).filter(a=>a.uid!==S.me).map(a=>a.uid)))];
-  return `<h2 style="margin-bottom:6px">Enviar y recibir</h2><p class="note" style="margin:0 0 16px">RindeMás no usa servidor: los datos viajan como archivo .json por WhatsApp, correo o Drive. Se abren con "Importar archivo".</p>
-  <div class="grid2"><div class="panel"><h3>${S.admin?'Mis propias rendiciones':'Enviar a mi aprobador'}</h3><p style="margin:0 0 12px;color:var(--mut)">${sinEnv.length} rendiciones · ${money(sinEnv.reduce((s,[,g])=>s+ +g.monto,0))}${antSin.length?' · '+antSin.length+' anticipos':''} por enviar.</p>
-  <div class="bar"><button class="btn pri" id="eSend" ${sinEnv.length||antSin.length?'':'disabled'}>Enviar pendientes</button><button class="btn gh" id="eAll">Reenviar todo</button></div></div>
-  <div class="panel"><h3>Recibir</h3><p style="margin:0 0 12px;color:var(--mut)">${S.admin?'Importa los archivos que te mandan tus colaboradores.':'Importa la resolución que te devuelve tu aprobador.'}</p><button class="btn pri" id="eImp">Importar archivo</button></div>
-  ${S.admin?`<div class="panel" style="grid-column:1/-1"><h3>Devolver resolución a cada colaborador</h3>${colabs.map(u=>{const gs=Object.entries(S.gastos).filter(([,g])=>g.uid===u);const res=gs.filter(([i,g])=>estado(i,g)!=='pendiente').length;return `<div class="row" style="cursor:default"><div class="tx"><b>${esc(name(u))}</b><small>${gs.length} rendiciones · ${res} resueltas</small></div><button class="btn gh" data-res="${esc(u)}">Enviar</button></div>`}).join('')||'<div class="empty">Aún no importas rendiciones de tu equipo.</div>'}</div>`:''}</div>`}
-after.enviar=()=>{
-  const send=async all=>{const gs=mine().filter(([i,g])=>all||(!g.enviado&&estado(i,g)==='pendiente'));const as=Object.entries(S.ant).filter(([,a])=>a.uid===S.me&&(all||!a.enviado));
-    const pkg={app:'rindemas',tipo:'envio',v:1,de:{id:S.me,nombre:S.perfil.nombre},fecha:new Date().toISOString(),gastos:await withImgs(gs),anticipos:Object.fromEntries(as)};
-    const ok=await shareFile(pkg,'rendicion_'+S.perfil.nombre.replace(/\W+/g,'_')+'_'+today()+'.json');
-    if(ok){const t=new Date().toISOString();gs.forEach(([i])=>S.gastos[i].enviado=t);as.forEach(([a])=>S.ant[a].enviado=t);save();render();toast('Archivo listo para enviar')}};
-  $('#eSend').onclick=()=>send(false);$('#eAll').onclick=()=>send(true);$('#eImp').onclick=()=>$('#imp').click();
-  document.querySelectorAll('[data-res]').forEach(b=>b.onclick=async()=>{const u=b.dataset.res;const ids=Object.keys(S.gastos).filter(i=>S.gastos[i].uid===u);const aids=Object.keys(S.ant).filter(a=>S.ant[a].uid===u);
-    const ap={};ids.forEach(i=>S.aprob[i]&&(ap[i]=S.aprob[i]));aids.forEach(a=>S.aprob['a_'+a]&&(ap['a_'+a]=S.aprob['a_'+a]));
-    const noms={};for(const [n,x] of Object.entries(S.nom)){const mine=(x.ids||[]).filter(i=>ids.includes(i));if(mine.length)noms[n]={fecha:x.fecha,ids:mine,total:mine.reduce((s,i)=>s+ +S.gastos[i].monto,0),por:x.por}}
-    await shareFile({app:'rindemas',tipo:'resolucion',v:1,de:{id:S.me,nombre:S.perfil.nombre},para:u,fecha:new Date().toISOString(),aprob:ap,nominas:noms,cfg:S.cfg},'resolucion_'+name(u).replace(/\W+/g,'_')+'_'+today()+'.json')})};
-$('#imp').onchange=async e=>{const files=[...e.target.files];e.target.value='';let g=0,a=0,r=0;
-  for(const f of files){let p;try{p=JSON.parse(await f.text())}catch{toast('Archivo no válido: '+f.name);continue}
-    if(p.app!=='rindemas'){toast('No es un archivo de RindeMás');continue}
-    if(p.tipo==='respaldo'){if(!p.perfil){toast('Respaldo incompleto');continue}Object.assign(S,{perfil:p.perfil,gastos:p.gastos||{},aprob:p.aprob||{},ant:p.ant||{},nom:p.nom||{},cfg:p.cfg&&p.cfg.cats?.every(c=>c.col)?p.cfg:DEFCFG,names:p.names||{},visitas:p.visitas||{},xcfg:p.xcfg||{}});for(const [i,d] of Object.entries(p.imgs||{}))await imgPut(i,d);boot();save();toast('Respaldo restaurado');location.hash='#inicio';render(true);return}
-    if(p.tipo==='envio'){if(p.de?.id===S.me){toast('Ese archivo es tuyo');continue}S.names[p.de.id]=p.de.nombre;
-      for(const [id,x] of Object.entries(p.gastos||{})){if(typeof x!=='object')continue;const {_imgs,...rest}=x;const ims=(Array.isArray(_imgs)?_imgs:[]).filter(u=>typeof u==='string'&&/^data:image\//.test(u));await setImgs(id,ims,nImg(S.gastos[id]||{}));S.gastos[id]={...rest,nimg:ims.length,uid:p.de.id,uname:p.de.nombre};g++}
-      for(const [id,x] of Object.entries(p.anticipos||{})){if(typeof x==='object'){S.ant[id]={...x,uid:p.de.id,uname:p.de.nombre};a++}}}
-    else if(p.tipo==='resolucion'){if(p.para&&p.para!==S.me){toast('Esta resolución es para otra persona');continue}if(p.de)S.names[p.de.id]=p.de.nombre;
-      for(const [k,x] of Object.entries(p.aprob||{}))if(typeof x==='object'){S.aprob[k]=x;r++}
-      for(const [k,x] of Object.entries(p.nominas||{}))if(typeof x==='object')S.nom[k]=x;
-      if(p.cfg&&Array.isArray(p.cfg.cats)&&p.cfg.cats.every(c=>c.col))S.cfg=p.cfg}}
-  save();lastView='';render(true);if(g||a||r)toast(g||a?`Importadas ${g} rendiciones y ${a} anticipos`:`Actualizadas ${r} resoluciones`)};
-
-let fA={who:'',cc:'',alerta:false};
-const porAprobar=()=>Object.entries(S.gastos).filter(([i,g])=>estado(i,g)==='pendiente'&&(g.uid!==S.me||S.admin));
-function vAprobar(){let p=porAprobar();const whos=[...new Set(p.map(([,g])=>g.uid))];
-  if(fA.who)p=p.filter(([,g])=>g.uid===fA.who);if(fA.cc)p=p.filter(([,g])=>g.cc===fA.cc);if(fA.alerta)p=p.filter(([i,g])=>alertas(i,g).length);
-  const clean=p.filter(([i,g])=>!alertas(i,g).length);
-  return `<h2 style="margin-bottom:14px">Por aprobar</h2><div class="fil"><select id="aW" aria-label="Colaborador"><option value="">Todos</option>${whos.map(w=>`<option value="${esc(w)}" ${w===fA.who?'selected':''}>${esc(name(w))}</option>`).join('')}</select><select id="aC" aria-label="Centro de costo"><option value="">Todo centro de costo</option>${S.cfg.ccs.map(c=>`<option ${c===fA.cc?'selected':''}>${esc(c)}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="aL" ${fA.alerta?'checked':''}>Solo con alertas</label>
-  <button class="btn ok" id="aAll" ${clean.length?'':'disabled'}>Aprobar ${clean.length} sin alertas</button></div>
-  <div class="panel">${p.sort((a,b)=>alertas(b[0],b[1]).length-alertas(a[0],a[1]).length).map(([i,g])=>gRow(i,g,1)).join('')||'<div class="empty">Todo al día. Importa rendiciones nuevas en "Enviar / recibir".</div>'}</div>
-  <p class="note">Las rendiciones con alertas aparecen primero. Al terminar, devuelve la resolución a cada colaborador desde "Enviar / recibir".</p>`}
-after.aprobar=()=>{$('#aW').onchange=e=>{fA.who=e.target.value;render()};$('#aC').onchange=e=>{fA.cc=e.target.value;render()};$('#aL').onchange=e=>{fA.alerta=e.target.checked;render()};
-  $('#aAll').onclick=()=>{const p=porAprobar().filter(([i,g])=>!alertas(i,g).length&&(!fA.who||g.uid===fA.who)&&(!fA.cc||g.cc===fA.cc));const t=new Date().toISOString();p.forEach(([i])=>S.aprob[i]={estado:'aprobada',com:'Aprobación masiva',por:S.me,porN:S.perfil.nombre,fecha:t});save();toast(p.length+' aprobadas');render()}};
-
-let sel={};
-function vNomina(){const ok=Object.entries(S.gastos).filter(([i,g])=>estado(i,g)==='aprobada'&&!g.ant);const by={};for(const [i,g] of ok)(by[g.uid]=by[g.uid]||[]).push([i,g]);
-  const ids=Object.keys(by);ids.forEach(u=>{if(sel[u]===undefined)sel[u]=true});const tot=ids.filter(u=>sel[u]).reduce((s,u)=>s+by[u].reduce((a,[,g])=>a+ +g.monto,0),0);
-  const hist=Object.entries(S.nom).sort((a,b)=>(b[1].fecha||'').localeCompare(a[1].fecha||''));
-  return `<div class="hero"><div class="big"><div class="lbl">Total seleccionado para reembolso</div><div class="fig1">${money(tot)}</div><div class="bar"><button class="btn pri" id="nG" ${tot?'':'disabled'}>Generar nómina y marcar pagado</button></div><p class="note" style="margin:10px 0 0">Descarga dos CSV: total por colaborador para el banco y detalle contable por documento para el ERP.</p></div>
-  <div class="panel"><h3>Nóminas anteriores</h3>${hist.map(([n,x])=>`<div class="row" style="cursor:default"><div class="tx"><b>${esc(fdate((x.fecha||'').slice(0,10)))} · ${(x.ids||[]).length} gastos</b><small>${esc(name(x.por))}</small></div><div class="am">${money(x.total)}</div><button class="btn gh" data-csv="${esc(n)}" style="min-height:38px">CSV</button></div>`).join('')||'<div class="empty">Aún no hay nóminas.</div>'}</div></div>
-  <div class="panel"><h3>Aprobado pendiente de pago</h3>${ids.length?`<table class="stack"><thead><tr><th></th><th>Colaborador</th><th class="n">Gastos</th><th class="n">Monto</th></tr></thead><tbody>${ids.map(u=>`<tr><td><label class="chk"><input type="checkbox" data-u="${esc(u)}" ${sel[u]?'checked':''} aria-label="Incluir"></label></td><td>${esc(name(u))}</td><td class="n">${by[u].length}</td><td class="n">${money(by[u].reduce((a,[,g])=>a+ +g.monto,0))}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No hay gastos aprobados por pagar.</div>'}</div>`}
-after.nomina=()=>{document.querySelectorAll('[data-u]').forEach(c=>c.onchange=()=>{sel[c.dataset.u]=c.checked;render()});
-  $('#nG')&&($('#nG').onclick=()=>{const ok=Object.entries(S.gastos).filter(([i,g])=>estado(i,g)==='aprobada'&&!g.ant&&sel[g.uid]);const n={fecha:new Date().toISOString(),ids:ok.map(([i])=>i),total:ok.reduce((s,[,g])=>s+ +g.monto,0),por:S.me};S.nom[uid()]=n;save();toast('Nómina generada');dlCsv(n);render()});
-  document.querySelectorAll('[data-csv]').forEach(b=>b.onclick=()=>dlCsv(S.nom[b.dataset.csv]))};
-const csvq=v=>{v=String(v??'');return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-function dlCsv(n){if(!n)return;const rows=(n.ids||[]).map(i=>[i,S.gastos[i]]).filter(x=>x[1]);const by={};rows.forEach(([,g])=>by[g.uid]=(by[g.uid]||0)+ +g.monto);
-  const pago=['Colaborador;Monto'].concat(Object.entries(by).map(([u,m])=>csvq(name(u))+';'+m)).join('\r\n');
-  const cont=['Fecha;Tipo;RUT emisor;Folio;Comercio;Cuenta (categoría);Centro de costo;Neto;IVA;Total;Colaborador;Motivo'].concat(rows.map(([,g])=>{const fac=g.tipo==='Factura';const neto=g.neto||(fac?Math.round(g.monto/1.19):g.monto);const iva=g.iva||(fac?g.monto-neto:0);return [fdate(g.fecha),g.tipo,g.rut,g.folio,g.comercio,g.cat,g.cc,neto,iva,g.monto,name(g.uid),g.desc].map(csvq).join(';')})).join('\r\n');
-  const f=(n.fecha||'').slice(0,10);dl(new Blob(['﻿'+pago],{type:'text/csv'}),'nomina_pago_'+f+'.csv');setTimeout(()=>dl(new Blob(['﻿'+cont],{type:'text/csv'}),'contable_rendiciones_'+f+'.csv'),700)}
-
-let rMes='';
-function vReportes(){const all=Object.entries(S.gastos).filter(([i,g])=>estado(i,g)!=='rechazada');const meses=[...new Set(all.map(([,g])=>(g.fecha||'').slice(0,7)))].sort().reverse();
-  const f=all.filter(([,g])=>!rMes||(g.fecha||'').startsWith(rMes));const tot=f.reduce((s,[,g])=>s+ +g.monto,0);
-  const grp=k=>{const m={};f.forEach(([,g])=>{const key=k(g);m[key]=(m[key]||0)+ +g.monto});return Object.entries(m).sort((a,b)=>b[1]-a[1])};
-  const bars=arr=>{const mx=Math.max(1,...arr.map(x=>x[1]));return arr.map(([k,v])=>`<div class="hb"><div class="t"><span>${esc(k)}</span><span>${money(v)}</span></div><div class="tr"><i style="width:${v/mx*100}%"></i></div></div>`).join('')||'<div class="empty">Sin datos.</div>'};
-  const fuera=f.filter(([i,g])=>alertas(i,g).some(a=>a.startsWith('Sobre'))).length;
-  return `<h2 style="margin-bottom:14px">Reportes de gasto</h2><div class="fil"><select id="rM" aria-label="Mes"><option value="">Todo el período</option>${meses.map(m=>`<option value="${m}" ${m===rMes?'selected':''}>${m.split('-').reverse().join('/')}</option>`).join('')}</select></div>
-  <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:20px"><div class="kpi"><div class="v">${money(tot)}</div><div class="l">Gasto rendido</div></div><div class="kpi"><div class="v">${f.length}</div><div class="l">Documentos</div></div><div class="kpi"><div class="v">${money(f.length?tot/f.length:0)}</div><div class="l">Ticket promedio</div></div><div class="kpi"><div class="v">${fuera}</div><div class="l">Fuera de política</div></div></div>
-  <div class="grid2"><div class="panel"><h3>Por categoría</h3>${bars(grp(g=>g.cat))}</div><div class="panel"><h3>Por colaborador</h3>${bars(grp(g=>name(g.uid)))}</div><div class="panel"><h3>Por centro de costo</h3>${bars(grp(g=>g.cc||'Sin CC'))}</div><div class="panel"><h3>Por mes</h3>${bars(Object.entries(all.reduce((m,[,g])=>{const k=(g.fecha||'').slice(0,7);m[k]=(m[k]||0)+ +g.monto;return m},{})).sort().reverse().map(([k,v])=>[k.split('-').reverse().join('/'),v]))}</div></div>`}
-after.reportes=()=>{$('#rM').onchange=e=>{rMes=e.target.value;render()}};
-
-function vPoliticas(){const c=S.cfg;
-  return `<h2 style="margin-bottom:6px">Políticas de gasto</h2><p class="note" style="margin:0 0 16px">Tope por documento en cada categoría. Lo que pase el tope se marca para revisión. Las políticas viajan a tus colaboradores con cada resolución.</p>
-  <form id="fP"><div class="grid2"><div class="panel tbl"><h3>Categorías y topes</h3><table><thead><tr><th>Categoría</th><th class="n">Tope (CLP)</th><th></th></tr></thead><tbody>${c.cats.map((x,i)=>`<tr><td><input value="${esc(x.n)}" data-cn="${i}" aria-label="Categoría" readonly style="opacity:.8"></td><td><input value="${esc(x.lim)}" data-cl="${i}" inputmode="numeric" aria-label="Tope" style="text-align:right"></td><td class="note">Col. ${esc(x.col)}</td></tr>`).join('')}</tbody></table><p class="note">Las categorías corresponden a las columnas de la hoja Matriz Detalle; solo se editan los topes.</p></div>
-  <div class="panel tbl"><h3>Centros de costo</h3><label class="note" for="pCC">Uno por línea</label><textarea id="pCC" style="width:100%;min-height:150px;font:16px 'Red Hat Text';padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">${esc(c.ccs.join('\n'))}</textarea>
-  <h3 style="margin:16px 0 8px">Antigüedad máxima</h3><label class="note" for="pD">Días desde la fecha del documento</label><input id="pD" value="${esc(c.dias||60)}" inputmode="numeric"></div></div>
-  <div class="bar" style="margin-top:16px"><button class="btn pri">Guardar políticas</button></div></form>`}
-after.politicas=()=>{const read=()=>({cats:[...document.querySelectorAll('[data-cn]')].map(i=>({n:i.value.trim(),col:S.cfg.cats[+i.dataset.cn].col,lim:+(document.querySelector(`[data-cl="${i.dataset.cn}"]`).value.replace(/[^\d]/g,''))||0})).filter(x=>x.n),ccs:$('#pCC').value.split('\n').map(s=>s.trim()).filter(Boolean),dias:+$('#pD').value||60});
-  $('#fP').onsubmit=e=>{e.preventDefault();S.cfg=read();save();toast('Políticas guardadas')}};
-
-function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const pend=mine().filter(([,g])=>g.gh!=='ok').length;
-  const inp=(id,l,v,ex='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v||'')}" ${ex}></div>`;
-  return `<div class="slipw"><form class="slip" id="fPf"><h2>Mi perfil</h2><div class="dash"></div>
-  <div class="f2">${inp('pN','Nombre completo',p.nombre,'required')}${inp('pRut','RUT',p.rut)}</div>
-  <div class="f2">${inp('pCta','Cuenta corriente N°',p.cuenta,'inputmode="numeric"')}${inp('pBco','Banco',p.banco)}</div>
-  <div class="f2">${inp('pSuc','Sucursal',p.sucursal)}<div><label for="pR">Rol</label><select id="pR"><option value="colaborador" ${p.rol==='colaborador'?'selected':''}>Colaborador</option><option value="aprobador" ${p.rol==='aprobador'?'selected':''}>Aprobador</option></select></div></div>
-  <p style="font-size:13px;color:#6b6f82;margin:0 0 12px">Estos datos van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
-  <button class="btn" style="background:#0b1433;color:var(--y)">Guardar</button>
-  <div class="dash"></div><h3>Guardar cada gasto en GitHub</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">Cada gasto se sube como archivo (datos + fotos) a un repositorio de datos, y la planilla Excel también. Usa un repositorio <b>privado</b>, distinto del de la app, porque las boletas tienen datos personales.</p>
-  <div class="f2">${inp('gRepo','Repositorio (usuario/nombre)',G.repo,'placeholder="Ekthor22/rindemas-datos" autocapitalize="off"')}${inp('gBr','Rama',G.branch||'main','autocapitalize="off"')}</div>
-  <div class="f1"><label for="gTok">Token de acceso (fine-grained, permiso Contents: read and write)</label><input id="gTok" type="password" value="${esc(G.token||'')}" autocomplete="off" placeholder="github_pat_…"></div>
-  <div class="bar"><button type="button" class="btn gh" id="gTest" style="color:var(--pink);border-color:#cfc9b8">Probar conexión</button><button type="button" class="btn gh" id="gSyncAll" style="color:var(--pink);border-color:#cfc9b8" ${ghOn()&&pend?'':'disabled'}>Subir pendientes (${pend})</button><button type="button" class="btn gh" id="gRest" style="color:var(--pink);border-color:#cfc9b8" ${ghOn()?'':'disabled'}>Recuperar desde GitHub</button></div>
-  <div id="gMsg" style="font-size:14px;margin-top:8px;color:#3b4fd8;font-weight:600"></div>
-  <div class="dash"></div><h3>Respaldo en archivo</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">Todo está en este teléfono (${n} rendiciones). Exporta un respaldo antes de cambiar de teléfono o borrar datos del navegador.</p><div class="bar"><button type="button" class="btn gh" id="bExp" style="color:var(--pink);border-color:#cfc9b8">Exportar respaldo</button><button type="button" class="btn gh" id="bRes" style="color:var(--pink);border-color:#cfc9b8">Restaurar</button></div></form></div>`}
-after.perfil=()=>{const rdG=()=>{S.gh={repo:$('#gRepo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,''),branch:$('#gBr').value.trim()||'main',token:$('#gTok').value.trim()}};
-  $('#fPf').onsubmit=e=>{e.preventDefault();const p=S.perfil;p.nombre=$('#pN').value.trim()||p.nombre;p.rut=$('#pRut').value.trim();p.cuenta=$('#pCta').value.trim();p.banco=$('#pBco').value.trim();p.sucursal=$('#pSuc').value.trim();p.rol=$('#pR').value;rdG();boot();if(S.admin)S.mode='admin';save();lastView='';render(true);toast('Perfil guardado')};
-  const msg=m=>{const el=$('#gMsg');if(el)el.textContent=m};
-  $('#gTest').onclick=async()=>{rdG();save();if(!ghOn()){msg('Completa repositorio y token.');return}msg('Conectando…');
-    try{const r=await ghApi('');if(!r.ok){msg(r.status===404?'No encuentro el repositorio, o el token no tiene acceso a él.':r.status===401?'Token inválido o vencido.':'GitHub respondió '+r.status);return}const j=await r.json();
-      msg(!j.permissions?.push?'El token no tiene permiso de escritura en este repositorio.':j.private?'Conectado a '+j.full_name+' (privado). Listo.':'Conectado a '+j.full_name+', pero es PÚBLICO: cualquiera verá tus boletas. Hazlo privado en Settings.');lastView='';setTimeout(()=>{render(true);msg('')},4000)}catch{msg('Sin conexión con GitHub.')}};
-  $('#gSyncAll').onclick=()=>{const ids=mine().filter(([,g])=>g.gh!=='ok').map(([i])=>i);ids.forEach(ghSync);msg('Subiendo '+ids.length+' gastos…')};
-  $('#gRest').onclick=async()=>{msg('Buscando gastos en GitHub…');try{const n=await ghRestore();msg(n?'Recuperados '+n+' gastos.':'No hay gastos nuevos que recuperar.')}catch(e){msg(e.message)}};
-  $('#bRes').onclick=()=>$('#imp').click();
-  $('#bExp').onclick=async()=>{const imgs={};for(const [i,g] of Object.entries(S.gastos))for(let k=0;k<nImg(g);k++){const d=await imgGet(i+'_'+k);if(d)imgs[i+'_'+k]=d}
-    await shareFile({app:'rindemas',tipo:'respaldo',v:2,fecha:new Date().toISOString(),perfil:S.perfil,gastos:S.gastos,aprob:S.aprob,ant:S.ant,nom:S.nom,cfg:S.cfg,names:S.names,visitas:S.visitas,xcfg:S.xcfg,imgs},'respaldo_rindemas_'+today()+'.json')}};
-
 /* ---------- carga de cartera y cobranza ---------- */
 async function upFile(kind,fl){if(!fl)return;toast('Leyendo '+fl.name+'…');
   try{const buf=await fl.arrayBuffer();
@@ -386,40 +203,40 @@ after.visitas=()=>{bindFuentes();
 let lastXlsx=null;
 function periodo(){const x=S.xcfg;if(!x.desde){const d=today();x.desde=d.slice(0,8)+'01';x.hasta=d}return x}
 function gastosPeriodo(){const x=periodo();const ord=Object.fromEntries(S.cfg.cats.map((c,i)=>[c.n,i]));
-  return mine().filter(([i,g])=>g.fecha>=x.desde&&g.fecha<=x.hasta&&estado(i,g)!=='rechazada').map(([,g])=>g).sort((a,b)=>(ord[a.cat]??9)-(ord[b.cat]??9)||a.fecha.localeCompare(b.fecha))}
+  return mine().filter(([,g])=>g.fecha>=x.desde&&g.fecha<=x.hasta).map(([,g])=>g).sort((a,b)=>(ord[a.cat]??9)-(ord[b.cat]??9)||a.fecha.localeCompare(b.fecha))}
 function vPlanilla(){const x=periodo();const gs=gastosPeriodo();const vs=Object.values(S.visitas).filter(v=>v.fecha>=x.desde&&v.fecha<=x.hasta);
   const by=S.cfg.cats.map(c=>[c.n,gs.filter(g=>g.cat===c.n).reduce((s,g)=>s+ +g.monto,0)]);const tot=gs.reduce((s,g)=>s+ +g.monto,0);const mx=Math.max(1,...by.map(b=>b[1]));
-  const falta=['nombre','cuenta','banco'].filter(k=>!S.perfil[k]);
-  return `<h2 style="margin-bottom:6px">Planilla Excel de rendición</h2><p class="note" style="margin:0 0 14px">Genera el Excel completo: <b>Matriz Detalle</b> (tus gastos por categoría), <b>Detalle</b> (plan de visitas), <b>Matriz</b> (resumen) más las hojas CARTERA y COBRANZA.</p>
+  const falta=['nombre','cuenta','banco'].filter(k=>!S.perfil[k]);const excelGh=ghOn()?`<p class="note" style="margin:0 0 14px">El Excel de cada mes se actualiza solo en GitHub (<b>planillas/</b>) cada vez que subes una boleta.</p>`:'';
+  return `<h2 style="margin-bottom:6px">Planilla Excel de rendición</h2><p class="note" style="margin:0 0 14px">Genera el Excel completo: <b>Matriz Detalle</b> (tus gastos por categoría), <b>Detalle</b> (plan de visitas), <b>Matriz</b> (resumen) más las hojas CARTERA y COBRANZA.</p>${excelGh}
   ${fuentesHtml()}
   <div class="grid2"><form class="panel" id="fX"><h3>Período y vehículo</h3>
   <div class="f2 vf" style="margin-top:10px"><label>Desde<input type="date" id="xD" value="${esc(x.desde)}"></label><label>Hasta<input type="date" id="xH" value="${esc(x.hasta)}"></label></div>
   <div class="f2 vf"><label>Patente<input id="xP" value="${esc(x.patente||'')}" autocapitalize="characters"></label><label>N° orden<input id="xO" value="${esc(x.orden||'')}"></label></div>
   <div class="f2 vf"><label>Km inicial<input id="xKi" value="${esc(x.kmi||'')}" inputmode="numeric"></label><label>Km final<input id="xKf" value="${esc(x.kmf||'')}" inputmode="numeric"></label></div>
   <div class="f1 vf"><label>Monto depositado por Vector (anticipo)<input id="xDep" value="${esc(x.deposito||'')}" inputmode="numeric"></label></div>
-  ${falta.length?`<div class="warn" style="margin-top:6px">Completa en <a href="#perfil">Mi perfil</a>: ${falta.map(k=>({nombre:'nombre',cuenta:'cuenta corriente',banco:'banco'}[k])).join(', ')}.</div>`:''}
+  ${falta.length?`<div class="warn" style="margin-top:6px">Completa en <a href="#perfil">Configuración</a>: ${falta.map(k=>({nombre:'nombre',cuenta:'cuenta corriente',banco:'banco'}[k])).join(', ')}.</div>`:''}
   ${gs.length>31?`<div class="warn" style="margin-top:6px">La hoja Matriz Detalle tiene 31 filas y el período tiene ${gs.length} gastos: acorta el período.</div>`:''}
   <div class="bar" style="margin-top:14px"><button class="btn pri" id="xGen" ${gs.length>31?'disabled':''}>Generar Excel</button>${ghOn()?`<label class="chk"><input type="checkbox" id="xGh" checked>Guardar copia en GitHub</label>`:''}</div>
   <div id="xOut" class="bar" style="margin-top:10px"></div></form>
   <div class="panel"><h3>${gs.length} gastos · ${money(tot)}</h3><div style="margin-top:10px">${by.map(([n,v])=>`<div class="hb"><div class="t"><span>${esc(n)}</span><span>${money(v)}</span></div><div class="tr"><i style="width:${v/mx*100}%"></i></div></div>`).join('')}</div>
-  <p class="note">Saldo a reembolsar: <b>${money(tot-(+x.deposito||0))}</b> · ${vs.length} visitas en el período.</p></div></div>`}
+  <p class="note" style="margin-top:10px">Saldo a reembolsar: <b>${money(tot-(+x.deposito||0))}</b> · ${vs.length} visitas en el período.</p></div></div>`}
+async function buildExcel(desde,hasta){if(!window.XL||!window.JSZip)throw new Error('Necesitas conexión la primera vez para cargar el generador de Excel');
+  const x=S.xcfg;const tpl=await (await fetch('plantilla.xlsx')).arrayBuffer();const corte=today();const ord=Object.fromEntries(S.cfg.cats.map((c,i)=>[c.n,i]));
+  const gs=Object.values(S.gastos).filter(g=>g.fecha>=desde&&g.fecha<=hasta).sort((a,b)=>(ord[a.cat]??9)-(ord[b.cat]??9)||a.fecha.localeCompare(b.fecha)).slice(0,31).map(g=>({fecha:g.fecha,loc:[g.comercio,g.loc].filter(Boolean).join(' - '),col:(S.cfg.cats.find(c=>c.n===g.cat)||{col:'I'}).col,monto:+g.monto}));
+  const vs=Object.values(S.visitas).filter(v=>v.fecha>=desde&&v.fecha<=hasta).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  const full=await fileGet('cartera_full');const cartera=full||(CART?{header:['Código','Razón social','Nombre','Rut','Comuna','Ciudad','Dirección','Vendedor','Condición de venta'],rows:CART.clientes}:null);
+  const cob=COB?{header:['Código Cliente','Razón Social','Teléfono','Tipo Dcto.','Número','Fecha Emisión','Fecha Vencimiento','Monto Original','Saldo','Nombre Vendedor','Status','Días vencido'],rows:COB.docs.map(d=>{const v=d[2]<corte&&d[1]>0;return [d[0],d[4],d[9]||'',d[6],d[3],fdate(d[7]),fdate(d[2]),d[8],d[1],d[5],d[1]<=0?'SIN SALDO':v?'VENCIDO':'POR VENCER',v?Math.round((new Date(corte)-new Date(d[2]))/864e5):0]})}:null;
+  const p=S.perfil;const blob=await XL.generate({template:tpl,desde,hasta,emision:corte,nombre:p.nombre,rut:p.rut,cuenta:p.cuenta,sucursal:p.sucursal,banco:p.banco,patente:x.patente,kmi:x.kmi,kmf:x.kmf,orden:x.orden,deposito:x.deposito,gastos:gs,visitas:vs,cartera,cob});
+  return {blob,fname:`Rendicion_${slug(p.nombre)}_${desde}_${hasta}.xlsx`}}
 after.planilla=()=>{bindFuentes();const x=S.xcfg;
   const rd=()=>{x.desde=$('#xD').value;x.hasta=$('#xH').value;x.patente=$('#xP').value.trim().toUpperCase();x.orden=$('#xO').value.trim();x.kmi=num($('#xKi').value);x.kmf=num($('#xKf').value);x.deposito=num($('#xDep').value);save()};
   ['#xD','#xH','#xDep'].forEach(s=>$(s).onchange=()=>{rd();lastView='';render(true)});['#xP','#xO','#xKi','#xKf'].forEach(s=>$(s).onchange=rd);
   $('#fX').onsubmit=async e=>{e.preventDefault();rd();const b=$('#xGen');b.disabled=true;b.textContent='Generando…';
-    try{if(!window.XL||!window.JSZip)throw new Error('Necesitas conexión la primera vez para cargar el generador de Excel');
-      const tpl=await (await fetch('plantilla.xlsx')).arrayBuffer();const corte=today();
-      const gs=gastosPeriodo().map(g=>({fecha:g.fecha,loc:[g.comercio,g.loc].filter(Boolean).join(' - '),col:(S.cfg.cats.find(c=>c.n===g.cat)||{col:'I'}).col,monto:+g.monto}));
-      const vs=Object.values(S.visitas).filter(v=>v.fecha>=x.desde&&v.fecha<=x.hasta).sort((a,b)=>a.fecha.localeCompare(b.fecha));
-      const full=await fileGet('cartera_full');const cartera=full||(CART?{header:['Código','Razón social','Nombre','Rut','Comuna','Ciudad','Dirección','Vendedor','Condición de venta'],rows:CART.clientes}:null);
-      const cob=COB?{header:['Código Cliente','Razón Social','Teléfono','Tipo Dcto.','Número','Fecha Emisión','Fecha Vencimiento','Monto Original','Saldo','Nombre Vendedor','Status','Días vencido'],rows:COB.docs.map(d=>{const v=d[2]<corte&&d[1]>0;return [d[0],d[4],d[9]||'',d[6],d[3],fdate(d[7]),fdate(d[2]),d[8],d[1],d[5],d[1]<=0?'SIN SALDO':v?'VENCIDO':'POR VENCER',v?Math.round((new Date(corte)-new Date(d[2]))/864e5):0]})}:null;
-      const p=S.perfil;const blob=await XL.generate({template:tpl,desde:x.desde,hasta:x.hasta,emision:corte,nombre:p.nombre,rut:p.rut,cuenta:p.cuenta,sucursal:p.sucursal,banco:p.banco,patente:x.patente,kmi:x.kmi,kmf:x.kmf,orden:x.orden,deposito:x.deposito,gastos:gs,visitas:vs,cartera,cob});
-      const fname=`Rendicion_${slug(p.nombre)}_${x.desde}_${x.hasta}.xlsx`;lastXlsx={blob,fname};
-      $('#xOut').innerHTML=`<button type="button" class="btn ok" id="xDl">Descargar ${esc(fname)}</button>${navigator.canShare?'<button type="button" class="btn gh" id="xSh">Compartir</button>':''}`;
-      $('#xDl').onclick=()=>dl(lastXlsx.blob,lastXlsx.fname);
-      $('#xSh')&&($('#xSh').onclick=async()=>{const f=new File([lastXlsx.blob],lastXlsx.fname,{type:lastXlsx.blob.type});try{if(navigator.canShare({files:[f]}))await navigator.share({files:[f],title:lastXlsx.fname});else dl(lastXlsx.blob,lastXlsx.fname)}catch{}});
-      dl(blob,fname);toast('Excel generado');
-      if(ghOn()&&$('#xGh')?.checked){try{await ghPut('planillas/'+slug(p.nombre)+'/'+fname,await blobB64(blob),'Planilla '+fname);toast('Excel guardado en GitHub')}catch(err){toast('No se pudo guardar en GitHub: '+err.message)}}}
+    try{lastXlsx=await buildExcel(x.desde,x.hasta);
+      $('#xOut').innerHTML=`<button type="button" class="btn ok" id="xDl">Guardar / compartir Excel</button><button type="button" class="btn gh" id="xDl2">Descargar</button><span class="note">${esc(lastXlsx.fname)}</span>`;
+      $('#xDl').onclick=()=>saveFile(lastXlsx.blob,lastXlsx.fname);$('#xDl2').onclick=()=>dl(lastXlsx.blob,lastXlsx.fname);
+      toast('Excel listo: toca "Guardar / compartir"');
+      if(ghOn()&&$('#xGh')?.checked){try{await ghPut('planillas/'+lastXlsx.fname,await blobB64(lastXlsx.blob),'Planilla '+lastXlsx.fname);toast('Excel listo y guardado en GitHub')}catch(err){toast('No se pudo guardar en GitHub: '+err.message)}}}
     catch(err){toast(err.message||'No se pudo generar el Excel')}
     b.disabled=false;b.textContent='Generar Excel'}};
 
@@ -427,58 +244,148 @@ after.planilla=()=>{bindFuentes();const x=S.xcfg;
 const ghOn=()=>!!(S.gh.repo&&S.gh.token);
 const slug=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w]+/g,'_').replace(/^_+|_+$/g,'')||'usuario';
 const encP=p=>p.split('/').map(encodeURIComponent).join('/');
-const ghApi=(path,opt={})=>fetch(`https://api.github.com/repos/${S.gh.repo}/${path}`,{...opt,headers:{Authorization:'Bearer '+S.gh.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.headers||{})}});
+const ghApi=(path,opt={})=>fetch(`https://api.github.com/repos/${S.gh.repo}${path?'/'+path:''}`,{...opt,headers:{Authorization:'Bearer '+S.gh.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.headers||{})}});
 const br=()=>S.gh.branch||'main';
 async function ghSha(p){const r=await ghApi('contents/'+encP(p)+'?ref='+encodeURIComponent(br()));if(r.status===404)return null;if(!r.ok)throw new Error('GitHub '+r.status);return (await r.json()).sha}
 async function ghPut(p,b64,msg){const sha=await ghSha(p);const r=await ghApi('contents/'+encP(p),{method:'PUT',body:JSON.stringify({message:msg,content:b64,branch:br(),...(sha?{sha}:{})})});if(!r.ok)throw new Error('GitHub '+r.status+' '+((await r.json().catch(()=>({}))).message||''))}
 async function ghDel(p,msg){const sha=await ghSha(p);if(!sha)return;await ghApi('contents/'+encP(p),{method:'DELETE',body:JSON.stringify({message:msg,sha,branch:br()})})}
 const b64u=s=>{const by=new TextEncoder().encode(s);let bin='';for(let i=0;i<by.length;i+=0x8000)bin+=String.fromCharCode.apply(null,by.subarray(i,i+0x8000));return btoa(bin)};
 const blobB64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]);f.readAsDataURL(b)});
-const gPath=(id,g)=>`gastos/${slug(S.perfil.nombre)}/${(g.fecha||'').slice(0,7)}/${g.fecha}_${id}`;
+/* boletas/AAAA-MM/Categoría/fecha_comercio_id(.json | _fotoN.jpg) */
+const gPath=(id,g)=>`boletas/${mesDe(g.fecha)}/${slug(g.cat)}/${g.fecha}_${slug(g.comercio).slice(0,40)}_${id}`;
 let ghQ=Promise.resolve();
-function ghSync(id){if(!ghOn())return;const g=S.gastos[id];if(g&&g.uid===S.me){g.gh='pend';save()}ghQ=ghQ.then(()=>ghSyncOne(id)).catch(()=>{})}
-async function ghSyncOne(id){const g=S.gastos[id];if(!g||g.uid!==S.me)return;
+function ghSync(id){if(!ghOn())return;const g=S.gastos[id];if(g){g.gh='pend';save();ghMes(mesDe(g.fecha))}ghQ=ghQ.then(()=>ghSyncOne(id)).catch(()=>{})}
+/* Excel del mes: se regenera y sube después de cada boleta (agrupado) */
+const mesesPend=new Set();let mesT=null;
+function ghMes(m){if(!ghOn()||!m)return;mesesPend.add(m);clearTimeout(mesT);mesT=setTimeout(()=>{const ms=[...mesesPend];mesesPend.clear();ghQ=ghQ.then(async()=>{for(const mm of ms){try{const {blob}=await buildExcel(mm+'-01',finMes(mm));await ghPut(`planillas/Rendicion_${slug(S.perfil.nombre)}_${mm}.xlsx`,await blobB64(blob),'Excel '+mesTxt(mm)+' actualizado')}catch(e){toast('No se pudo actualizar el Excel en GitHub: '+(e.message||''))}}}).catch(()=>{})},2500)}
+async function ghSyncOne(id){const g=S.gastos[id];if(!g)return;
   try{const base=gPath(id,g);if(g.ghPath&&g.ghPath!==base)await ghRemove(g.ghPath,g.ghN||0);
     const imgs=await getImgs(id,g);for(let i=0;i<imgs.length;i++)await ghPut(`${base}_foto${i+1}.jpg`,imgs[i].split(',')[1],`Foto ${i+1}: ${g.comercio} ${g.fecha}`);
     for(let i=imgs.length;i<(g.ghPath===base?g.ghN||0:0);i++)await ghDel(`${base}_foto${i+1}.jpg`,'Quitar foto');
-    const {gh,ghPath,ghN,...data}=g;await ghPut(base+'.json',b64u(JSON.stringify({id,...data},null,1)),`Gasto ${g.fecha} · ${g.cat} · ${g.comercio} · $${g.monto}`);
+    const {gh,ghPath,ghN,uid,...data}=g;await ghPut(base+'.json',b64u(JSON.stringify({id,...data},null,1)),`Boleta ${g.fecha} · ${g.cat} · ${g.comercio} · $${g.monto}`);
     Object.assign(S.gastos[id]||{},{gh:'ok',ghPath:base,ghN:imgs.length})}
   catch(e){if(S.gastos[id])S.gastos[id].gh='err';toast('GitHub: '+(e.message||'error'))}
   save();if(cur()!=='nueva'){lastView='';render(true)}}
 async function ghRemove(base,n){await ghDel(base+'.json','Eliminar gasto');for(let i=0;i<n;i++)await ghDel(`${base}_foto${i+1}.jpg`,'Eliminar foto')}
-function ghDelete(id,g){if(!ghOn()||!g.ghPath)return;ghQ=ghQ.then(()=>ghRemove(g.ghPath,g.ghN||0)).catch(()=>{})}
+function ghDelete(id,g){if(!ghOn())return;ghMes(mesDe(g.fecha));if(!g.ghPath)return;ghQ=ghQ.then(()=>ghRemove(g.ghPath,g.ghN||0)).catch(()=>{})}
 async function ghRestore(){const r=await ghApi('git/trees/'+encodeURIComponent(br())+'?recursive=1');if(!r.ok)throw new Error('GitHub '+r.status);const tree=(await r.json()).tree||[];
-  const pre='gastos/'+slug(S.perfil.nombre)+'/';const js=tree.filter(t=>t.path.startsWith(pre)&&t.path.endsWith('.json'));let n=0;
+  const pre='boletas/';const js=tree.filter(t=>t.path.startsWith(pre)&&t.path.endsWith('.json'));let n=0;
   const raw=p=>ghApi('contents/'+encP(p)+'?ref='+encodeURIComponent(br()),{headers:{Accept:'application/vnd.github.raw+json'}});
   for(const t of js){try{const g=await (await raw(t.path)).json();if(!g.id||S.gastos[g.id])continue;const base=t.path.slice(0,-5);const ims=[];
     for(let i=0;i<(g.nimg||0);i++){const b=await (await raw(`${base}_foto${i+1}.jpg`)).blob();ims.push('data:image/jpeg;base64,'+await blobB64(b))}
-    await setImgs(g.id,ims,0);const {id,...rest}=g;S.gastos[id]={...rest,uid:S.me,nimg:ims.length,gh:'ok',ghPath:base,ghN:ims.length};n++}catch{}}
+    await setImgs(g.id,ims,0);const {id,...rest}=g;S.gastos[id]={...rest,uid:'yo',nimg:ims.length,gh:'ok',ghPath:base,ghN:ims.length};n++}catch{}}
   save();return n}
 
+/* ---------- estado derivado ---------- */
+function alertas(id,g){const a=[];
+  if(!nImg(g))a.push('Sin foto');
+  const dd=(new Date(today())-new Date(g.fecha))/864e5;if(dd>(S.cfg.dias||60))a.push('Documento de más de '+(S.cfg.dias||60)+' días');if(dd<0)a.push('Fecha futura');
+  for(const [oid,o] of Object.entries(S.gastos)){if(oid===id)continue;
+    const sameDoc=g.folio&&o.folio&&String(g.folio)===String(o.folio)&&(g.rut||'')===(o.rut||'');
+    const same=+o.monto===+g.monto&&o.fecha===g.fecha&&(o.comercio||'').toLowerCase()===(g.comercio||'').toLowerCase();
+    if(sameDoc||same){a.push('Posible duplicado');break}}
+  return a}
+const mine=()=>Object.entries(S.gastos).sort((a,b)=>(b[1].fecha||'').localeCompare(a[1].fecha||'')||(b[1].creado||'').localeCompare(a[1].creado||''));
+const delMes=m=>mine().filter(([,g])=>mesDe(g.fecha)===m);
+const ghTxt=g=>!ghOn()?'':g.gh==='ok'?'<span class="pill p-aprobada">En GitHub</span>':g.gh==='err'?'<span class="pill p-rechazada">Error GitHub</span>':'<span class="pill p-pendiente">Subiendo…</span>';
+
+/* ---------- navegación ---------- */
+function cur(){const h=location.hash.slice(1);return VIEWS.some(x=>x[0]===h)?h:'inicio'}
+function drawNav(){const c=cur();$('#nav').innerHTML=VIEWS.map(([k,l])=>`<a href="#${k}" class="${k===c?'on':''}">${l}</a>`).join('');
+  $('#whoName').textContent=S.perfil?.nombre||'';$('#roleSw').innerHTML=instP||isIOS()&&!standalone()?'<button class="btn gh" id="bInst" style="min-height:36px;font-size:13px">Instalar app</button>':''}
+let lastView='';
+function render(force){if(!S.perfil){setup();return}const v=cur();drawNav();if(v==='nueva'&&lastView==='nueva'&&!force)return;lastView=v;
+  const fn={inicio:vInicio,nueva:vNueva,mis:vMis,visitas:vVisitas,planilla:vPlanilla,perfil:vPerfil}[v];$('#app').innerHTML=fn();after[v]&&after[v]()}
+
+/* ---------- instalar como app ---------- */
+let instP=null;const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instP=e;if(S.perfil)drawNav()});
+addEventListener('appinstalled',()=>{instP=null;toast('RindeMás instalada en tu teléfono');drawNav()});
+document.addEventListener('click',async e=>{if(e.target.id!=='bInst')return;if(instP){instP.prompt();try{await instP.userChoice}catch{}instP=null;drawNav()}else toast('En iPhone: toca Compartir y luego "Agregar a pantalla de inicio"')});
+
+/* ---------- primer uso ---------- */
+function setup(){$('#nav').innerHTML='';$('#whoName').textContent='';$('#roleSw').innerHTML='';
+  $('#app').innerHTML=`<div class="slipw"><form class="slip" id="fS"><h2>Bienvenido a RindeMás</h2><p style="color:#4a4f66;margin:8px 0 0">Tu app para rendir los gastos de jefatura: subes cada boleta en su categoría y la app arma la planilla Excel de rendición.</p><div class="dash"></div>
+  <div class="f1"><label for="sN">Tu nombre completo</label><input id="sN" required autocomplete="name"></div>
+  <button class="btn" style="background:#0b1433;color:var(--y)">Comenzar</button>
+  <p style="font-size:13px;color:#6b6f82;margin:12px 0 0">¿Cambiaste de teléfono? <a href="#" id="sImp" style="color:#3b4fd8">Restaurar respaldo</a></p></form></div>`;
+  $('#fS').onsubmit=e=>{e.preventDefault();const n=$('#sN').value.trim();if(!n)return;S.perfil={nombre:n};save();location.hash='#perfil';render(true);toast('Completa tus datos y conecta GitHub')};
+  $('#sImp').onclick=e=>{e.preventDefault();$('#imp').click()}}
+
+/* ---------- filas ---------- */
+function gRow(id,g){const al=alertas(id,g);const ini=(g.cat||'?').slice(0,2).toUpperCase();
+  return `<div class="row" tabindex="0" data-g="${esc(id)}"><div class="ic">${esc(ini)}</div><div class="tx"><b>${esc(g.comercio||g.cat)}</b><small>${esc(fdate(g.fecha))} · ${esc(g.cat)}${g.loc?' · '+esc(g.loc):''}</small><div>${ghTxt(g)} ${al.map(a=>`<span class="al">⚠ ${esc(a)}</span>`).join('')}</div></div><div class="am">${money(g.monto)}</div></div>`}
+const catBars=gs=>{const by=S.cfg.cats.map(c=>[c.n,gs.filter(g=>g.cat===c.n).reduce((s,g)=>s+ +g.monto,0)]);const mx=Math.max(1,...by.map(b=>b[1]));return by.map(([n,v])=>`<div class="hb"><div class="t"><span>${esc(n)}</span><span>${money(v)}</span></div><div class="tr"><i style="width:${v/mx*100}%"></i></div></div>`).join('')};
+
+/* ---------- vistas ---------- */
+function vInicio(){const m=mesDe(today());const gs=delMes(m).map(([,g])=>g);const tot=gs.reduce((s,g)=>s+ +g.monto,0);const pend=mine().filter(([,g])=>ghOn()&&g.gh!=='ok').length;
+  return `<div class="hero"><div class="big"><div class="lbl">Gastos de ${esc(mesTxt(m))} · ${gs.length} boletas</div><div class="fig1">${money(tot)}</div><div class="bar"><a class="btn pri" href="#nueva">+ Subir boleta</a><a class="btn gh" href="#planilla">Planilla Excel</a></div></div>
+  <div class="panel"><h3>Por categoría</h3><div style="margin-top:10px">${catBars(gs)}</div></div></div>
+  ${!ghOn()?`<div class="warn" style="margin-bottom:16px;background:#3a3f1a;color:var(--y)">Las boletas se guardan solo en este teléfono. <a href="#perfil" style="color:var(--y)">Conecta GitHub</a> para subirlas a tu repositorio y actualizar el Excel automáticamente.</div>`:pend?`<div class="warn" style="margin-bottom:16px;background:#3a3f1a;color:var(--y)">${pend} boletas pendientes de subir a GitHub. <a href="#perfil" style="color:var(--y)">Reintentar</a></div>`:''}
+  <div class="panel"><h3>Últimas boletas</h3>${mine().slice(0,6).map(([i,g])=>gRow(i,g)).join('')||'<div class="empty">Aún no subes boletas. Elige la categoría, toma la foto y la app lee los datos.</div>'}</div>`}
+
+let fMes='',fCat='';
+function vMis(){const meses=[...new Set(mine().map(([,g])=>mesDe(g.fecha)))];if(!fMes)fMes=meses[0]||mesDe(today());
+  const l=delMes(fMes).filter(([,g])=>!fCat||g.cat===fCat);const tot=l.reduce((s,[,g])=>s+ +g.monto,0);
+  return `<h2 style="margin-bottom:14px">Mis gastos</h2><div class="fil"><select id="fM" aria-label="Mes">${(meses.includes(fMes)?meses:[fMes,...meses]).map(m=>`<option value="${m}" ${m===fMes?'selected':''}>${esc(mesTxt(m))}</option>`).join('')}</select><select id="fC" aria-label="Categoría"><option value="">Todas las categorías</option>${S.cfg.cats.map(c=>`<option ${c.n===fCat?'selected':''}>${esc(c.n)}</option>`).join('')}</select><a class="btn pri" href="#nueva">+ Subir boleta</a></div>
+  <p class="note" style="margin:0 0 10px">${l.length} boletas · ${money(tot)}</p><div class="panel">${l.map(([i,g])=>gRow(i,g)).join('')||'<div class="empty">Sin boletas en este filtro.</div>'}</div>`}
+after.mis=()=>{$('#fM').onchange=e=>{fMes=e.target.value;render()};$('#fC').onchange=e=>{fCat=e.target.value;render()}};
+
+/* ---------- configuración ---------- */
+function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const pend=mine().filter(([,g])=>g.gh!=='ok').length;
+  const inp=(id,l,v,ex='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v||'')}" ${ex}></div>`;const ob='style="color:var(--pink);border-color:#cfc9b8"';
+  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
+  <div class="f2">${inp('pN','Nombre completo',p.nombre,'required')}${inp('pRut','RUT',p.rut)}</div>
+  <div class="f2">${inp('pCta','Cuenta corriente N°',p.cuenta,'inputmode="numeric"')}${inp('pBco','Banco',p.banco)}</div>
+  <div class="f2">${inp('pSuc','Sucursal',p.sucursal)}<div></div></div>
+  <div class="dash"></div><h3>GitHub: dónde se suben tus boletas</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">Cada boleta se sube a <b>boletas/mes/categoría/</b> (foto y datos), y el Excel del mes a <b>planillas/</b>, actualizado con cada boleta. Usa un repositorio <b>privado</b> (por ejemplo <i>rindemas-datos</i>), no el de la app, que es público.</p>
+  <div class="f2">${inp('gRepo','Repositorio (usuario/nombre)',G.repo,'placeholder="Ekthor22/rindemas-datos" autocapitalize="off" autocorrect="off"')}${inp('gBr','Rama',G.branch||'main','autocapitalize="off"')}</div>
+  <div class="f1"><label for="gTok">Token de GitHub (fine-grained, permiso Contents: Read and write)</label><input id="gTok" type="password" value="${esc(G.token||'')}" autocomplete="off" placeholder="github_pat_…"></div>
+  <div class="bar"><button class="btn" style="background:#0b1433;color:var(--y)">Guardar</button><button type="button" class="btn gh" id="gTest" ${ob}>Probar conexión</button><button type="button" class="btn gh" id="gSyncAll" ${ob} ${ghOn()&&pend?'':'disabled'}>Subir pendientes (${ghOn()?pend:0})</button><button type="button" class="btn gh" id="gRest" ${ob} ${ghOn()?'':'disabled'}>Recuperar desde GitHub</button></div>
+  <div id="gMsg" style="font-size:14px;margin-top:8px;color:#3b4fd8;font-weight:600"></div>
+  <div class="dash"></div><h3>Respaldo en archivo</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">${n} boletas en este teléfono. Exporta un respaldo antes de cambiar de teléfono.</p><div class="bar"><button type="button" class="btn gh" id="bExp" ${ob}>Exportar respaldo</button><button type="button" class="btn gh" id="bRes" ${ob}>Restaurar</button></div></form></div>`}
+after.perfil=()=>{const rdG=()=>{S.gh={repo:$('#gRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$|\/$/g,''),branch:$('#gBr').value.trim()||'main',token:$('#gTok').value.trim()}};
+  const msg=m=>{const el=$('#gMsg');if(el)el.textContent=m};
+  $('#fPf').onsubmit=e=>{e.preventDefault();const p=S.perfil;p.nombre=$('#pN').value.trim()||p.nombre;p.rut=$('#pRut').value.trim();p.cuenta=$('#pCta').value.trim();p.banco=$('#pBco').value.trim();p.sucursal=$('#pSuc').value.trim();rdG();save();toast('Configuración guardada');if(ghOn())$('#gTest').click();else{lastView='';render(true)}};
+  $('#gTest').onclick=async()=>{rdG();save();if(!ghOn()){msg('Completa repositorio y token.');return}msg('Conectando con GitHub…');
+    try{const r=await ghApi('');if(!r.ok){msg(r.status===404?'No encuentro el repositorio, o el token no tiene acceso a él.':r.status===401?'Token inválido o vencido.':'GitHub respondió '+r.status);return}const j=await r.json();
+      msg(!j.permissions?.push?'El token no tiene permiso de escritura en este repositorio.':j.private?'Conectado a '+j.full_name+' (privado). Listo: cada boleta se subirá sola.':'Conectado a '+j.full_name+', pero es PÚBLICO: cualquiera verá tus boletas. Cámbialo a privado en Settings.')}catch{msg('Sin conexión con GitHub.')}};
+  $('#gSyncAll').onclick=()=>{const ids=mine().filter(([,g])=>g.gh!=='ok').map(([i])=>i);ids.forEach(ghSync);msg('Subiendo '+ids.length+' boletas…')};
+  $('#gRest').onclick=async()=>{msg('Buscando boletas en GitHub…');try{const n=await ghRestore();msg(n?'Recuperadas '+n+' boletas.':'No hay boletas nuevas que recuperar.')}catch(e){msg(e.message)}};
+  $('#bRes').onclick=()=>$('#imp').click();
+  $('#bExp').onclick=async()=>{const imgs={};for(const [i,g] of Object.entries(S.gastos))for(let k=0;k<nImg(g);k++){const d=await imgGet(i+'_'+k);if(d)imgs[i+'_'+k]=d}
+    const blob=new Blob([JSON.stringify({app:'rindemas',tipo:'respaldo',v:3,fecha:new Date().toISOString(),perfil:S.perfil,gastos:S.gastos,visitas:S.visitas,xcfg:S.xcfg,imgs})],{type:'application/json'});await saveFile(blob,'respaldo_rindemas_'+today()+'.json')}};
+$('#imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let p;try{p=JSON.parse(await f.text())}catch{toast('Archivo no válido');return}
+  if(p.app!=='rindemas'||p.tipo!=='respaldo'||!p.perfil){toast('No es un respaldo de RindeMás');return}
+  S.perfil=p.perfil;S.gastos=p.gastos||{};S.visitas=p.visitas||{};S.xcfg=p.xcfg||{};for(const [i,d] of Object.entries(p.imgs||{}))if(/^data:image\//.test(d))await imgPut(i,d);
+  for(const g of Object.values(S.gastos)){g.uid='yo';if(!g.nimg&&g.img)g.nimg=1}save();toast('Respaldo restaurado');location.hash='#inicio';render(true)};
+
+/* ---------- guardar o compartir archivos (en el celular "descargar" abre el archivo; compartir permite guardarlo) ---------- */
+async function saveFile(blob,fname){const f=new File([blob],fname,{type:blob.type||'application/octet-stream'});
+  if(navigator.canShare&&/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)){try{if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:fname});return true}}catch(e){if(e.name==='AbortError')return false}}
+  dl(blob,fname);return true}
+
 /* ---------- detalle ---------- */
-async function openG(id){const g=S.gastos[id];if(!g)return;const e=estado(id,g),al=alertas(id,g),ap=S.aprob[id];const own=g.uid===S.me;
-  $('#ovBody').innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h2>${esc(g.comercio)}</h2><span class="pill p-${e}">${e[0].toUpperCase()+e.slice(1)}</span></div><button class="btn gh" id="oX" style="color:var(--pink);border-color:#cfc9b8" aria-label="Cerrar">✕</button></div>
+async function openG(id){const g=S.gastos[id];if(!g)return;const al=alertas(id,g);
+  $('#ovBody').innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h2>${esc(g.comercio)}</h2><span class="pill p-anticipo">${esc(g.cat)}</span> ${ghTxt(g)}</div><button class="btn gh" id="oX" style="color:var(--pink);border-color:#cfc9b8" aria-label="Cerrar">✕</button></div>
   <div class="tot" style="margin:10px 0">${money(g.monto)}</div>
   ${al.length?`<div class="warn">${al.map(esc).join(' · ')}</div>`:''}
-  <div class="dash"></div><dl class="dl"><dt>Colaborador</dt><dd>${esc(name(g.uid))}</dd><dt>Documento</dt><dd>${esc(g.tipo)} ${g.folio?'N° '+esc(g.folio):''}</dd><dt>RUT emisor</dt><dd class="mono">${esc(g.rut||'—')}</dd>${g.giro?`<dt>Giro</dt><dd>${esc(g.giro)}</dd>`:''}${g.loc?`<dt>Localización</dt><dd>${esc(g.loc)}</dd>`:''}${g.gh?`<dt>GitHub</dt><dd>${g.gh==='ok'?'Guardado':g.gh==='err'?'Error al guardar':'Pendiente'}</dd>`:''}<dt>Fecha</dt><dd>${esc(fdate(g.fecha))}</dd><dt>Categoría</dt><dd>${esc(g.cat)}</dd><dt>Centro de costo</dt><dd>${esc(g.cc)}</dd>${g.ant?`<dt>Anticipo</dt><dd>${esc(S.ant[g.ant]?.motivo||'—')}</dd>`:''}<dt>Motivo</dt><dd>${esc(g.desc||'—')}</dd>${ap?`<dt>Revisión</dt><dd>${esc(ap.estado)} por ${esc(ap.porN||name(ap.por))}${ap.com?' — '+esc(ap.com):''}</dd>`:''}</dl>
+  <div class="dash"></div><dl class="dl"><dt>Documento</dt><dd>${esc(g.tipo)} ${g.folio?'N° '+esc(g.folio):''}</dd><dt>RUT emisor</dt><dd class="mono">${esc(g.rut||'—')}</dd>${g.giro?`<dt>Giro</dt><dd>${esc(g.giro)}</dd>`:''}${g.dirE?`<dt>Dirección</dt><dd>${esc(g.dirE)}</dd>`:''}<dt>Fecha</dt><dd>${esc(fdate(g.fecha))}</dd>${g.loc?`<dt>Localización</dt><dd>${esc(g.loc)}</dd>`:''}<dt>Motivo</dt><dd>${esc(g.desc||'—')}</dd>${g.ghPath?`<dt>En GitHub</dt><dd class="mono" style="font-size:12px;word-break:break-all">${esc(g.ghPath)}</dd>`:''}</dl>
   ${g.neto||g.iva||g.exento?`<dl class="dl" style="margin-top:8px"><dt>Neto</dt><dd>${money(g.neto)}</dd><dt>IVA</dt><dd>${money(g.iva)}</dd>${g.exento?`<dt>Exento</dt><dd>${money(g.exento)}</dd>`:''}</dl>`:''}${(g.items||[]).length?`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Detalle (${g.items.length} ítems)</summary><table style="font-size:14px">${g.items.map(it=>`<tr><td>${esc(it.d)}</td><td class="n">${it.m?money(it.m):''}</td></tr>`).join('')}</table></details>`:''}
-  <div id="oImg">${nImg(g)?'<p style="color:#6b6f82;font-size:14px">Cargando respaldo…</p>':''}</div>
-  ${isAdminView()&&e==='pendiente'?`<div class="dash"></div><label for="oC" style="font-size:13px;font-weight:600;color:#4a4f66">Comentario (obligatorio al rechazar)</label><textarea id="oC" style="width:100%;min-height:60px;font:16px 'Red Hat Text';padding:10px;border-radius:10px;border:1px solid #cfc9b8"></textarea><div class="bar" style="margin-top:10px"><button class="btn ok" id="oA">Aprobar</button><button class="btn no" id="oR">Rechazar</button></div>`:''}
-  ${own&&(e==='pendiente'||e==='rechazada')?`<div class="dash"></div><div class="bar"><button class="btn" id="oE" style="background:#0b1433;color:var(--y)">${e==='rechazada'?'Corregir y reenviar':'Editar'}</button><button class="btn gh" id="oD" style="color:#8a1d0c;border-color:#e0b4a8">Eliminar</button></div>`:''}`;
+  <div id="oImg">${nImg(g)?'<p style="color:#6b6f82;font-size:14px">Cargando fotos…</p>':''}</div>
+  <div class="dash"></div><div class="bar"><button class="btn" id="oE" style="background:#0b1433;color:var(--y)">Editar</button>${ghOn()&&g.gh!=='ok'?'<button class="btn gh" id="oS" style="color:var(--pink);border-color:#cfc9b8">Subir a GitHub</button>':''}<button class="btn gh" id="oD" style="color:#8a1d0c;border-color:#e0b4a8">Eliminar</button></div>`;
   $('#ov').classList.add('on');$('#oX').focus();$('#oX').onclick=closeOv;
-  $('#oA')&&($('#oA').onclick=()=>{decide(id,'aprobada',$('#oC').value.trim());closeOv();render()});
-  $('#oR')&&($('#oR').onclick=()=>{const c=$('#oC').value.trim();if(!c){toast('Escribe el motivo del rechazo');$('#oC').focus();return}decide(id,'rechazada',c);closeOv();render()});
-  $('#oE')&&($('#oE').onclick=async()=>{editId=id;draft={...g,items:[...(g.items||[])]};draft._imgs=await getImgs(id,g);closeOv();lastView='';location.hash='#nueva';render(true)});
-  $('#oD')&&($('#oD').onclick=()=>{const b=$('#oD');if(b.dataset.c){delete S.gastos[id];for(let k=0;k<nImg(g);k++)imgDel(id+'_'+k);save();ghDelete(id,g);closeOv();render();toast('Rendición eliminada')}else{b.dataset.c=1;b.textContent='Confirmar eliminación'}});
-  if(nImg(g)){const ds=(await getImgs(id,g)).filter(d=>d.startsWith('data:image/'));const box=$('#oImg');if(box)box.innerHTML=ds.length?ds.map((d,i)=>`<img class="rcpt" src="${esc(d)}" alt="Respaldo ${i+1}">`).join(''):'<p style="color:#6b6f82;font-size:14px">Respaldo no disponible en este teléfono.</p>'}}
+  $('#oE').onclick=async()=>{editId=id;draft={...g,items:[...(g.items||[])]};draft._imgs=await getImgs(id,g);closeOv();lastView='';location.hash='#nueva';render(true)};
+  $('#oS')&&($('#oS').onclick=()=>{ghSync(id);closeOv();toast('Subiendo a GitHub…')});
+  $('#oD').onclick=()=>{const b=$('#oD');if(b.dataset.c){delete S.gastos[id];for(let k=0;k<nImg(g);k++)imgDel(id+'_'+k);save();ghDelete(id,g);closeOv();lastView='';render(true);toast('Boleta eliminada')}else{b.dataset.c=1;b.textContent='Confirmar eliminación'}};
+  if(nImg(g)){const ds=(await getImgs(id,g)).filter(d=>d.startsWith('data:image/'));const box=$('#oImg');if(box)box.innerHTML=ds.length?ds.map((d,i)=>`<img class="rcpt" src="${esc(d)}" alt="Foto ${i+1}">`).join(''):'<p style="color:#6b6f82;font-size:14px">Foto no disponible en este teléfono.</p>'}}
 function closeOv(){$('#ov').classList.remove('on')}
 $('#ov').onclick=e=>{if(e.target.id==='ov')closeOv()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOv();if((e.key==='Enter'||e.key===' ')&&e.target.dataset?.g){e.preventDefault();openG(e.target.dataset.g)}});
 $('#app').addEventListener('click',e=>{const r=e.target.closest('[data-g]');if(r)openG(r.dataset.g)});
-document.addEventListener('click',e=>{if(e.target.id==='sw'){S.mode=S.mode==='admin'?'colab':'admin';save();lastView='';render(true)}});
 addEventListener('hashchange',()=>{if(cur()!=='nueva'){draft=null;editId=null}lastView='';render(true)});
 
 /* ---------- arranque ---------- */
-load();if(S.perfil)boot();render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}});
+load();render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }

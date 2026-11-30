@@ -1,10 +1,10 @@
 # RindeMás
 
-App web de **rendición de gastos** para Grupo Vector. Se usa desde el celular, se instala como app (PWA) y genera la planilla Excel de rendición completa.
+App personal de **rendición de gastos de jefatura** (Grupo Vector). Se usa desde el celular, se instala como app (PWA), sube cada boleta a GitHub según su categoría y completa la planilla Excel de rendición. No tiene flujo de aprobación.
 
 ## Flujo
 
-1. **Rendir gasto**: eliges la categoría, sacas las fotos de la boleta o factura y la app lee los datos.
+1. **Subir boleta**: eliges la categoría, sacas las fotos y la app lee los datos. Al guardar, la boleta se sube a GitHub y el Excel del mes se actualiza solo.
 2. **Plan de visitas**: eliges la comuna que visitas y agregas a los clientes con deuda vencida (desde la cartera y la cobranza Softland).
 3. **Planilla Excel**: eliges el período y la app emite el Excel completo:
    - **Matriz Detalle**: un gasto por fila, en la columna de su categoría.
@@ -39,11 +39,23 @@ Todo se procesa en el teléfono y se puede corregir a mano.
 - **Cobranza**: se carga en la app desde el export de Softland (`Cob…xlsx`) y queda solo en el teléfono. La cartera también se puede actualizar subiendo el export completo.
 - `plantilla.xlsx`: el formato de rendición (Matriz Detalle, Detalle y Matriz) **sin datos personales**. El nombre, RUT, cuenta y banco se ingresan en *Mi perfil*.
 
-## Guardar cada gasto en GitHub (opcional)
+## GitHub: dónde quedan las boletas
 
-En *Mi perfil* se configura un **repositorio de datos privado** (por ejemplo `Ekthor22/rindemas-datos`) con un token fine-grained con permiso *Contents: read and write*.
+En **Configuración** se ingresa un **repositorio de datos privado** (por ejemplo `Ekthor22/rindemas-datos`) y un token fine-grained con permiso *Contents: Read and write* solo sobre ese repositorio.
 
-Cada gasto se sube como `gastos/<usuario>/<AAAA-MM>/<fecha>_<id>.json`, con sus fotos `_fotoN.jpg`. Las planillas generadas van a `planillas/<usuario>/`. Desde otro teléfono se pueden recuperar los gastos con *Recuperar desde GitHub*.
+Cada boleta guardada se sube a:
+
+```
+boletas/AAAA-MM/<Categoría>/<fecha>_<comercio>_<id>.json   (datos leídos)
+boletas/AAAA-MM/<Categoría>/<fecha>_<comercio>_<id>_fotoN.jpg
+planillas/Rendicion_<nombre>_AAAA-MM.xlsx                    (Excel del mes, se regenera con cada boleta)
+```
+
+Desde otro teléfono se recuperan con *Recuperar desde GitHub*.
+
+## Instalar en el celular
+
+Abre https://ekthor22.github.io/rindemas/. En Android toca **Instalar app** (arriba a la derecha) o, en el menú de Chrome, *Instalar aplicación*. En iPhone, en Safari: Compartir → *Agregar a pantalla de inicio*.
 
 ## Desarrollo
 
