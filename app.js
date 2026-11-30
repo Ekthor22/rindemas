@@ -406,6 +406,9 @@ function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const 
   <div class="f1"><label for="gTok">Token de GitHub (fine-grained, permiso Contents: Read and write)</label><input id="gTok" type="password" value="${esc(G.token||'')}" autocomplete="off" placeholder="github_pat_…"></div>
   <div class="bar"><button class="btn" style="background:#0b1433;color:var(--y)">Guardar</button><button type="button" class="btn gh" id="gTest" ${ob}>Probar conexión</button><button type="button" class="btn gh" id="gSyncAll" ${ob} ${ghOn()&&pend?'':'disabled'}>Subir pendientes (${ghOn()?pend:0})</button><button type="button" class="btn gh" id="gRest" ${ob} ${ghOn()?'':'disabled'}>Recuperar desde GitHub</button></div>
   <div id="gMsg" style="font-size:14px;margin-top:8px;color:#3b4fd8;font-weight:600"></div>
+  <div class="dash"></div><h3>Copiar mis gastos como texto</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">Todos los gastos en texto (sin fotos), para pegarlos en WhatsApp, un correo o un chat.</p>
+  <div class="bar"><button type="button" class="btn" id="bTxt" style="background:#0b1433;color:var(--y)">Copiar texto de mis gastos</button><button type="button" class="btn gh" id="bTxtF" ${ob}>Compartir como archivo</button></div>
+  <textarea id="tTxt" readonly style="display:none;width:100%;min-height:160px;margin-top:8px;font:12px/1.35 'Red Hat Mono',monospace;border-radius:8px;border:1px solid #cfc9b8;padding:8px"></textarea>
   <div class="dash"></div><h3>Respaldo en archivo</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">${n} boletas en este teléfono. Exporta un respaldo antes de cambiar de teléfono.</p><div class="bar"><button type="button" class="btn gh" id="bExp" ${ob}>Exportar respaldo</button><button type="button" class="btn gh" id="bRes" ${ob}>Restaurar</button></div></form></div>`}
 after.perfil=()=>{document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>{S.ui.zoom=b.dataset.zoom;save();applyZoom();lastView='';render(true)});const rdG=()=>{S.gh={repo:$('#gRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$|\/$/g,''),branch:$('#gBr').value.trim()||'main',token:$('#gTok').value.trim()}};
   const msg=m=>{const el=$('#gMsg');if(el)el.textContent=m};
@@ -416,6 +419,12 @@ after.perfil=()=>{document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=
   $('#gSyncAll').onclick=()=>{const ids=mine().filter(([,g])=>g.gh!=='ok').map(([i])=>i);ids.forEach(ghSync);msg('Subiendo '+ids.length+' boletas…')};
   $('#gRest').onclick=async()=>{msg('Buscando boletas en GitHub…');try{const n=await ghRestore();msg(n?'Recuperadas '+n+' boletas.':'No hay boletas nuevas que recuperar.')}catch(e){msg(e.message)}};
   $('#bRes').onclick=()=>$('#imp').click();
+  const texto=()=>{const gs=Object.values(S.gastos).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));const tot=gs.reduce((s,g)=>s+ +g.monto,0);const q=v=>String(v??'').replace(/[|\n\r]/g,' ').trim();
+    return 'RINDEMAS|v1|'+q(S.perfil.nombre)+'|'+gs.length+' gastos|total '+tot+'\nfecha|categoria|comercio|localizacion|monto|tipo|folio|rut|neto|iva|exento|motivo\n'+gs.map(g=>[g.fecha,g.cat,g.comercio,g.loc,g.monto,g.tipo,g.folio,g.rut,g.neto||'',g.iva||'',g.exento||'',g.desc].map(q).join('|')).join('\n')};
+  $('#bTxt').onclick=async()=>{const t=texto();const ta=$('#tTxt');ta.value=t;ta.style.display='block';let ok=false;
+    try{await navigator.clipboard.writeText(t);ok=true}catch{}if(!ok){ta.focus();ta.select();try{ok=document.execCommand('copy')}catch{}}
+    toast(ok?'Copiado: pégalo en el chat ('+Object.keys(S.gastos).length+' gastos)':'Mantén presionado el texto → Seleccionar todo → Copiar')};
+  $('#bTxtF').onclick=()=>saveFile(new Blob([texto()],{type:'text/plain'}),'gastos_rindemas_'+today()+'.txt');
   $('#bExp').onclick=async()=>{const imgs={};for(const [i,g] of Object.entries(S.gastos))for(let k=0;k<nImg(g);k++){const d=await imgGet(i+'_'+k);if(d)imgs[i+'_'+k]=d}
     const blob=new Blob([JSON.stringify({app:'rindemas',tipo:'respaldo',v:3,fecha:new Date().toISOString(),perfil:S.perfil,gastos:S.gastos,visitas:S.visitas,xcfg:S.xcfg,imgs})],{type:'application/json'});await saveFile(blob,'respaldo_rindemas_'+today()+'.json')}};
 $('#imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let p;try{p=JSON.parse(await f.text())}catch{toast('Archivo no válido');return}
@@ -450,7 +459,7 @@ addEventListener('hashchange',()=>{lastView='';render(true);const sc=$('#scrolle
 
 /* ---------- arranque ---------- */
 load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
-const APPV='9';
+const APPV='10';
 /* actualización: busca versión nueva al abrir y recarga una vez cuando llega */
 if(!NATIVO&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
   let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}
