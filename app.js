@@ -27,7 +27,7 @@ const finMes=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(Date.UTC
 const LS='rindemas_v1';
 function save(){try{localStorage.setItem(LS,JSON.stringify({ui:S.ui,perfil:S.perfil,gastos:S.gastos,cfg:S.cfg,visitas:S.visitas,xcfg:S.xcfg,gh:S.gh}))}catch(e){toast('Memoria del navegador llena: exporta un respaldo')}}
 function load(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){S.ui=d.ui||{};S.perfil=d.perfil||null;S.gastos=d.gastos||{};S.visitas=d.visitas||{};S.xcfg=d.xcfg||{};S.gh=d.gh||S.gh;S.cfg={...DEFCFG,dias:d.cfg?.dias||60}}}catch{}
-  for(const g of Object.values(S.gastos)){g.uid='yo';if(g.cat==='Peaje / Pasajes')g.cat=/BUS|PULLMAN|LATAM|SKY|JETSMART|UBER|CABIFY|TAXI|DIDI|PASAJE/i.test(g.comercio+' '+(g.texto||''))?'Pasaje':'Peaje';if(!S.cfg.cats.some(c=>c.n===g.cat))g.cat='Otros'}}
+  const cy=new Date().getFullYear();for(const g of Object.values(S.gastos)){if(g.fecha&&+g.fecha.slice(0,4)>cy){g.fecha=cy+g.fecha.slice(4);g.gh=g.gh==='ok'?'':g.gh}g.uid='yo';if(g.cat==='Peaje / Pasajes')g.cat=/BUS|PULLMAN|LATAM|SKY|JETSMART|UBER|CABIFY|TAXI|DIDI|PASAJE/i.test(g.comercio+' '+(g.texto||''))?'Pasaje':'Peaje';if(!S.cfg.cats.some(c=>c.n===g.cat))g.cat='Otros'}}
 let idbP=null;
 function idb(){return idbP||(idbP=new Promise((res,rej)=>{const r=indexedDB.open('rindemas',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('imgs'))d.createObjectStore('imgs');if(!d.objectStoreNames.contains('files'))d.createObjectStore('files')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
 async function imgPut(id,d){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('imgs','readwrite');t.objectStore('imgs').put(d,id);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
@@ -119,11 +119,18 @@ function readTimbre(canvas){/* Timbre electrónico SII (PDF417): <RE> RUT emisor
     if(!t||!/<TD>|<RE>/.test(t))return null;
     const tag=n=>(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`).exec(t)||[])[1]?.trim()||'';
     return {rut:tag('RE')?fmtRut(tag('RE')):'',tipo:TD[tag('TD')]||'',folio:tag('F'),fecha:/^\d{4}-\d\d-\d\d$/.test(tag('FE'))?tag('FE'):'',monto:num(tag('MNT')),item1:tag('IT1'),receptor:tag('RSR')}}catch{return null}}
+let ocrW=null,ocrLog=()=>{};
+async function ocrWorker(){if(ocrW)return ocrW;ocrW=(async()=>{const w=await Tesseract.createWorker('spa',1,{logger:m=>ocrLog(m)});
+  /* modo 4: una columna de texto de tamaños variables, como una boleta */
+  await w.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1',user_defined_dpi:'300'});return w})();try{return await ocrW}catch(e){ocrW=null;throw e}}
 function prepOCR(c){/* gris + estiramiento de contraste: mejora la lectura en papel térmico desteñido */
   const k=c.width<1400?1400/c.width:1;const o=document.createElement('canvas');o.width=Math.round(c.width*k);o.height=Math.round(c.height*k);const x=o.getContext('2d');x.drawImage(c,0,0,o.width,o.height);
   try{const im=x.getImageData(0,0,o.width,o.height),d=im.data,h=new Array(256).fill(0);for(let i=0;i<d.length;i+=4){const g=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)|0;d[i]=g;h[g]++}
     const n=d.length/4;let lo=0,hi=255,a=0;while(lo<255&&(a+=h[lo])<n*.02)lo++;a=0;while(hi>0&&(a+=h[hi])<n*.02)hi--;const sp=Math.max(1,hi-lo);
-    for(let i=0;i<d.length;i+=4){let g=(d[i]-lo)*255/sp;g=g<0?0:g>255?255:g;d[i]=d[i+1]=d[i+2]=g}x.putImageData(im,0,0)}catch{}return o}
+    const H=new Array(256).fill(0);for(let i=0;i<d.length;i+=4){let g=(d[i]-lo)*255/sp;g=g<0?0:g>255?255:g|0;d[i]=g;H[g]++}
+    /* umbral de Otsu: texto negro sobre fondo blanco */
+    let sum=0;for(let t=0;t<256;t++)sum+=t*H[t];let sB=0,wB=0,best=0,th=128;for(let t=0;t<256;t++){wB+=H[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*H[t];const mB=sB/wB,mF=(sum-sB)/wF,b=wB*wF*(mB-mF)**2;if(b>best){best=b;th=t}}
+    for(let i=0;i<d.length;i+=4){const v=d[i]>th?255:0;d[i]=d[i+1]=d[i+2]=v}x.putImageData(im,0,0)}catch{}return o}
 async function takeFile(fl){if(!fl.type.startsWith('image/')){toast('Sube una imagen (JPG o PNG)');return}
   if(draft._imgs.length>=4){toast('Máximo 4 fotos por gasto');return}
   let big;try{const small=await shrink(fl,1100,.65);draft._imgs.push(small.url);draftSave(true);big=await shrink(fl,2200,.92);lastView='';render(true)}catch{toast('No se pudo leer la imagen');return}
@@ -133,7 +140,7 @@ async function takeFile(fl){if(!fl.type.startsWith('image/')){toast('Sube una im
   const tb=readTimbre(big.canvas);
   if(tb){for(const k of ['rut','tipo','folio','fecha','monto'])if(tb[k]){draft[k]=tb[k];n++}if(tb.monto){draft.montoSrc='timbre';draft.montoOk=true}if(tb.item1&&!draft.items.length)draft.items=[{d:tb.item1,m:0}];fuentes.push('timbre SII')}
   if(window.Tesseract){set('Leyendo el texto del documento… 0%');
-    try{const r=await Tesseract.recognize(prepOCR(big.canvas),'spa',{logger:m=>{if(m.status==='recognizing text')set('Leyendo el texto del documento… '+Math.round(m.progress*100)+'%');else if(/loading|initializ/.test(m.status))set('Preparando el lector (la primera vez tarda un poco)…')}});
+    try{ocrLog=m=>{if(m.status==='recognizing text')set('Leyendo el texto del documento… '+Math.round(m.progress*100)+'%');else if(/loading|initializ/.test(m.status))set('Preparando el lector (la primera vez tarda un poco)…')};const w=await ocrWorker();const r=await w.recognize(prepOCR(big.canvas));
       if(!draft)return;const txt=r.data.text||'';draft.texto=(draft.texto?draft.texto+'\n\n— foto '+draft._imgs.length+' —\n':'')+txt.trim();
       const v=parseDoc(txt);fuentes.push('texto');draft.montos=[...new Set([...(tb?.monto?[+tb.monto]:[]),...(v.montos||[]),...(draft.montos||[])])].slice(0,8);if(!tb?.monto&&v.monto&&(first||!draft.monto)){draft.montoSrc=v.montoSrc;draft.montoOk=false}
       for(const k of ['tipo','fecha','monto','comercio','rut','folio','giro','dirE','neto','iva','exento','loc'])if(v[k]&&(!draft[k]||(first&&!tb?.[k]))){if(tb?.[k]&&k!=='comercio')continue;draft[k]=v[k];n++}
@@ -148,8 +155,11 @@ function parseDoc(t){const T=t.replace(/[|]/g,' ').replace(/[“”]/g,'"');cons
   if(/FACTURA\s+(NO\s+AFECTA|EXENTA)/.test(U))v.tipo='Factura exenta';else if(/FACTURA/.test(U))v.tipo='Factura';else if(/HONORARIO/.test(U))v.tipo='Boleta de honorarios';else if(/BOLETA\s+(NO\s+AFECTA|EXENTA)/.test(U))v.tipo='Boleta exenta';else if(/BOLETA/.test(U))v.tipo='Boleta';else if(/VOUCHER|COMPROBANTE|TICKET/.test(U))v.tipo='Ticket / comprobante';
   const ruts=[...T.matchAll(/(\d{1,2}[.,]?\d{3}[.,]?\d{3}\s?-\s?[\dkK])\b/g)].map(m=>fmtRut(m[1].replace(/[,\s]/g,'')));if(ruts.length)v.rut=ruts[0];
   const fo=U.match(/(?:FOLIO|N[°ºO*]\.?|NRO\.?|NUMERO|NÚMERO)\s*:?\s*(\d{2,10})/);if(fo)v.folio=fo[1];
-  const fe=T.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/)||T.match(/\b(\d{1,2})\s+de\s+([a-záéíóú]+)\s+(?:de|del)\s+(\d{4})/i);
-  if(fe){let [_,d,m,y]=fe;const MES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];if(isNaN(+m))m=String(MES.indexOf(m.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''))+1);if(y.length===2)y='20'+y;if(+m>=1&&+m<=12&&+d>=1&&+d<=31)v.fecha=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')}
+  const fes=[...T.matchAll(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/g),...T.matchAll(/\b(\d{1,2})\s+de\s+([a-záéíóú]+)\s+(?:de|del)\s+(\d{4})/gi)];const fe=fes[0];
+  if(fe){let [_,d,m,y]=fe;const MES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];if(isNaN(+m))m=String(MES.indexOf(m.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''))+1);if(y.length===2)y='20'+y;
+    /* el lector a veces confunde dígitos del año (2076, 9076): si el año no es razonable se usa el actual */
+    const hoy=today(),cy=+hoy.slice(0,4);if(+y<cy-1||+y>cy)y=String(cy);
+    if(+m>=1&&+m<=12&&+d>=1&&+d<=31){let f=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');if(f>hoy)f=(cy-1)+f.slice(4);if(f>=(cy-1)+'-01-01')v.fecha=f}}
   /* montos: se ignoran RUT, folio, fechas, horas, %, cantidades con decimales y líneas de pago (efectivo, vuelto) */
   const fixD=l=>l.replace(/(\d)[Oo](?=[\d.,]|$)/g,'$10').replace(/[Oo](?=\d)/g,'0').replace(/(\d)[Ss](?=\d)/g,'$15').replace(/(\d)[lI|](?=\d)/g,'$11').replace(/(\d)B(?=\d)/g,'$18');
   const clean=l=>fixD(l).replace(/\d{1,2}[.,]?\d{3}[.,]?\d{3}\s?-\s?[\dkK]/g,' ').replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g,' ').replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,' ').replace(/\d+[.,]?\d*\s*%/g,' ').replace(/\b\d+,\d{1,3}\s*(LT|LTS|L|KG|UN|X)\b/gi,' ');
@@ -174,7 +184,13 @@ function parseDoc(t){const T=t.replace(/[|]/g,' ').replace(/[“”]/g,'"');cons
   const bad=/BOLETA|FACTURA|R\.?U\.?T|S\.?I\.?I|ELECTR|GIRO|FECHA|DIREC|TELEF|FONO|EMAIL|WWW|HTTP|TIMBRE|VERIFIQUE|RES\.|RESOLUCION|SEÑOR|CLIENTE/i;
   const ri=lines.findIndex(l=>/R\.?\s?U\.?\s?T/i.test(l));
   const cand=lines.slice(0,ri>0?ri+2:8).filter(l=>/[A-Za-zÁÉÍÓÚÑ]{3,}/.test(l)&&!bad.test(l)&&l.length<60&&!/^\$?\s*[\d.,]+$/.test(l));
-  const sa=cand.find(l=>/\b(S\.?\s?A\.?|SPA|LTDA|LIMITADA|E\.?I\.?R\.?L|EIRL|CIA)\b/i.test(l))||cand[0];if(sa)v.comercio=sa.replace(/[^\wÁÉÍÓÚÑáéíóúñ.,&\-' ]/g,'').trim();
+  /* calidad: proporción de palabras legibles (con vocales, sin mezcla rara de letras); se descarta el texto basura */
+  const legible=l=>{const ws=l.split(/\s+/).filter(w=>w.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g,'').length>=3||/\d/.test(w)&&w.length>2);if(!ws.length)return 0;const ok=ws.filter(w=>{const a=w.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g,'');return a.length>=3&&/[AEIOUÁÉÍÓÚaeiouáéíóú]/.test(a)&&!/[bcdfghjklmnñpqrstvwxyz]{4,}/i.test(a)&&!/^[A-Z][a-z][A-Z]/.test(a)}).length;return ok/ws.length};
+  const MARCAS=/COPEC|SHELL|ARAMCO|ENEX|PETROBRAS|TERPEL|AUTOPISTA|RUTA DEL|CONCESIONARIA|SODIMAC|CONSTRUMART|EASY|JUMBO|LIDER|UNIMARC|SANTA ISABEL|TOTTUS|TURBUS|TUR BUS|PULLMAN|LATAM|JETSMART|SKY|HOTEL|RESTAUR|FARMACIA|CRUZ VERDE|SALCOBRAND|AHUMADA|PRONTO|UPA|OK MARKET|MCDONALD|DOMINO|DOGGIS|JUAN MAESTRO/i;
+  const sc=l=>legible(l)*3+(/\b(S\.?\s?A\.?|SPA|LTDA|LIMITADA|E\.?I\.?R\.?L|EIRL|CIA)\b/i.test(l)?3:0)+(MARCAS.test(l)?4:0);
+  const best=cand.filter(l=>legible(l)>=.6&&/[A-Za-zÁÉÍÓÚÑ]{4,}/.test(l)).sort((a,b)=>sc(b)-sc(a))[0];
+  if(best)v.comercio=best.replace(/[^\wÁÉÍÓÚÑáéíóúñ.,&\-' ]/g,'').replace(/\s+/g,' ').trim();
+  else{const mk=U.match(MARCAS);if(mk)v.comercio=mk[0]}
   const gi=lines.find(l=>/^GIRO/i.test(l));if(gi)v.giro=gi.replace(/^GIRO\s*:?\s*/i,'').slice(0,80);
   const di=lines.find(l=>/^(DIRECCI[OÓ]N|DIR\.|CASA MATRIZ|SUCURSAL)/i.test(l))||lines.find(l=>/\b(AV\.?|AVENIDA|CALLE|PASAJE|RUTA|KM)\b.*\d/i.test(l)&&!bad.test(l));if(di)v.dirE=di.replace(/^(DIRECCI[OÓ]N|DIR\.|CASA MATRIZ|SUCURSAL)\s*:?\s*/i,'').slice(0,90);
   const cm=comunas();if(cm.length){const UU=U.normalize('NFD').replace(/[\u0300-\u036f]/g,'');let best='';for(const c of cm){const cc=c.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(cc.length>=4&&new RegExp('\\b'+cc.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(UU)&&cc.length>best.length)best=c}if(best)v.loc=best}
@@ -333,8 +349,10 @@ function render(force){if(!S.perfil){setup();return}const v=cur();drawNav();if(v
   const fn={inicio:vInicio,nueva:vNueva,mis:vMis,visitas:vVisitas,planilla:vPlanilla,perfil:vPerfil}[v];$('#app').innerHTML=fn();after[v]&&after[v]()}
 
 /* ---------- tamaño de pantalla (zoom) ---------- */
-const ZOOMS=[['1','Normal'],['0.9','Compacto'],['0.8','Muy compacto'],['0.7','Mínimo']];
-function applyZoom(){const z=+(S.ui.zoom||(innerWidth<=420?0.9:1));document.documentElement.style.zoom=z===1?'':String(z)}
+/* el navegador reduce toda la página al ancho elegido (los íconos y la barra inferior siguen visibles) */
+const ZOOMS=[['dw','Normal'],['400','Compacto'],['440','Muy compacto'],['480','Mínimo']];
+const zoomVal=()=>ZOOMS.some(z=>z[0]===S.ui.zoom)?S.ui.zoom:'dw';
+function applyZoom(){document.documentElement.style.zoom='';const m=document.querySelector('meta[name=viewport]');if(!m)return;const z=zoomVal();m.setAttribute('content',z==='dw'?'width=device-width,initial-scale=1,viewport-fit=cover':`width=${z},viewport-fit=cover`)}
 /* ---------- instalar como app ---------- */
 let instP=null;const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();instP=e;if(S.perfil)drawNav()});
@@ -373,7 +391,7 @@ after.mis=()=>{$('#fM').onchange=e=>{fMes=e.target.value;render()};$('#fC').onch
 function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const pend=mine().filter(([,g])=>g.gh!=='ok').length;
   const inp=(id,l,v,ex='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v||'')}" ${ex}></div>`;const ob='style="color:var(--pink);border-color:#cfc9b8"';
   return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><div class="dash"></div><h3>Tamaño de pantalla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 8px">Si no ves la app completa en tu teléfono, elige un tamaño más chico.</p>
-  <div class="chips" style="margin-bottom:6px">${ZOOMS.map(([z,l])=>`<button type="button" class="chip ${String(S.ui.zoom||(innerWidth<=420?'0.9':'1'))===z?'on':''}" data-zoom="${z}">${l}</button>`).join('')}</div><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
+  <div class="chips" style="margin-bottom:6px">${ZOOMS.map(([z,l])=>`<button type="button" class="chip ${zoomVal()===z?'on':''}" data-zoom="${z}">${l}</button>`).join('')}</div><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
   <div class="f2">${inp('pN','Nombre completo',p.nombre,'required')}${inp('pRut','RUT',p.rut)}</div>
   <div class="f2">${inp('pCta','Cuenta corriente N°',p.cuenta,'inputmode="numeric"')}${inp('pBco','Banco',p.banco)}</div>
   <div class="f2">${inp('pSuc','Sucursal',p.sucursal)}<div></div></div>
