@@ -11,7 +11,7 @@ const fdate=s=>s?s.split('-').reverse().join('/'):'';
 const CATS=[['Combustible','D'],['Estacionamiento','E'],['Peaje','F'],['Pasaje','F'],['Alimentación','G'],['Librería','H'],['Otros','I'],['Alojamiento','J']];
 const catDir=c=>String(c||'Otros').replace(/[\/\\:*?"<>|#%]/g,'-').replace(/\s+/g,'_').trim();
 const DEFCFG={cats:CATS.map(([n,col])=>({n,col})),dias:60};
-const S={me:'yo',perfil:null,gastos:{},cfg:DEFCFG,visitas:{},xcfg:{},gh:{repo:'',token:'',branch:'main'}};
+const S={me:'yo',ui:{},perfil:null,gastos:{},cfg:DEFCFG,visitas:{},xcfg:{},gh:{repo:'',token:'',branch:'main'}};
 let CART=null,COB=null;
 let editId=null,draft=null;
 const after={};
@@ -25,8 +25,8 @@ const finMes=m=>{const [y,mm]=m.split('-').map(Number);const d=new Date(Date.UTC
 
 /* ---------- almacenamiento local: datos en localStorage, fotos y bases en IndexedDB ---------- */
 const LS='rindemas_v1';
-function save(){try{localStorage.setItem(LS,JSON.stringify({perfil:S.perfil,gastos:S.gastos,cfg:S.cfg,visitas:S.visitas,xcfg:S.xcfg,gh:S.gh}))}catch(e){toast('Memoria del navegador llena: exporta un respaldo')}}
-function load(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){S.perfil=d.perfil||null;S.gastos=d.gastos||{};S.visitas=d.visitas||{};S.xcfg=d.xcfg||{};S.gh=d.gh||S.gh;S.cfg={...DEFCFG,dias:d.cfg?.dias||60}}}catch{}
+function save(){try{localStorage.setItem(LS,JSON.stringify({ui:S.ui,perfil:S.perfil,gastos:S.gastos,cfg:S.cfg,visitas:S.visitas,xcfg:S.xcfg,gh:S.gh}))}catch(e){toast('Memoria del navegador llena: exporta un respaldo')}}
+function load(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){S.ui=d.ui||{};S.perfil=d.perfil||null;S.gastos=d.gastos||{};S.visitas=d.visitas||{};S.xcfg=d.xcfg||{};S.gh=d.gh||S.gh;S.cfg={...DEFCFG,dias:d.cfg?.dias||60}}}catch{}
   for(const g of Object.values(S.gastos)){g.uid='yo';if(g.cat==='Peaje / Pasajes')g.cat=/BUS|PULLMAN|LATAM|SKY|JETSMART|UBER|CABIFY|TAXI|DIDI|PASAJE/i.test(g.comercio+' '+(g.texto||''))?'Pasaje':'Peaje';if(!S.cfg.cats.some(c=>c.n===g.cat))g.cat='Otros'}}
 let idbP=null;
 function idb(){return idbP||(idbP=new Promise((res,rej)=>{const r=indexedDB.open('rindemas',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('imgs'))d.createObjectStore('imgs');if(!d.objectStoreNames.contains('files'))d.createObjectStore('files')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
@@ -332,6 +332,9 @@ let lastView='';
 function render(force){if(!S.perfil){setup();return}const v=cur();drawNav();if(v==='nueva'&&lastView==='nueva'&&!force)return;lastView=v;
   const fn={inicio:vInicio,nueva:vNueva,mis:vMis,visitas:vVisitas,planilla:vPlanilla,perfil:vPerfil}[v];$('#app').innerHTML=fn();after[v]&&after[v]()}
 
+/* ---------- tamaño de pantalla (zoom) ---------- */
+const ZOOMS=[['1','Normal'],['0.9','Compacto'],['0.8','Muy compacto'],['0.7','Mínimo']];
+function applyZoom(){const z=+(S.ui.zoom||(innerWidth<=420?0.9:1));document.documentElement.style.zoom=z===1?'':String(z)}
 /* ---------- instalar como app ---------- */
 let instP=null;const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();instP=e;if(S.perfil)drawNav()});
@@ -369,7 +372,8 @@ after.mis=()=>{$('#fM').onchange=e=>{fMes=e.target.value;render()};$('#fC').onch
 /* ---------- configuración ---------- */
 function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const pend=mine().filter(([,g])=>g.gh!=='ok').length;
   const inp=(id,l,v,ex='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v||'')}" ${ex}></div>`;const ob='style="color:var(--pink);border-color:#cfc9b8"';
-  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
+  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><div class="dash"></div><h3>Tamaño de pantalla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 8px">Si no ves la app completa en tu teléfono, elige un tamaño más chico.</p>
+  <div class="chips" style="margin-bottom:6px">${ZOOMS.map(([z,l])=>`<button type="button" class="chip ${String(S.ui.zoom||(innerWidth<=420?'0.9':'1'))===z?'on':''}" data-zoom="${z}">${l}</button>`).join('')}</div><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
   <div class="f2">${inp('pN','Nombre completo',p.nombre,'required')}${inp('pRut','RUT',p.rut)}</div>
   <div class="f2">${inp('pCta','Cuenta corriente N°',p.cuenta,'inputmode="numeric"')}${inp('pBco','Banco',p.banco)}</div>
   <div class="f2">${inp('pSuc','Sucursal',p.sucursal)}<div></div></div>
@@ -379,7 +383,7 @@ function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const 
   <div class="bar"><button class="btn" style="background:#0b1433;color:var(--y)">Guardar</button><button type="button" class="btn gh" id="gTest" ${ob}>Probar conexión</button><button type="button" class="btn gh" id="gSyncAll" ${ob} ${ghOn()&&pend?'':'disabled'}>Subir pendientes (${ghOn()?pend:0})</button><button type="button" class="btn gh" id="gRest" ${ob} ${ghOn()?'':'disabled'}>Recuperar desde GitHub</button></div>
   <div id="gMsg" style="font-size:14px;margin-top:8px;color:#3b4fd8;font-weight:600"></div>
   <div class="dash"></div><h3>Respaldo en archivo</h3><p style="color:#4a4f66;font-size:14px;margin:6px 0 10px">${n} boletas en este teléfono. Exporta un respaldo antes de cambiar de teléfono.</p><div class="bar"><button type="button" class="btn gh" id="bExp" ${ob}>Exportar respaldo</button><button type="button" class="btn gh" id="bRes" ${ob}>Restaurar</button></div></form></div>`}
-after.perfil=()=>{const rdG=()=>{S.gh={repo:$('#gRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$|\/$/g,''),branch:$('#gBr').value.trim()||'main',token:$('#gTok').value.trim()}};
+after.perfil=()=>{document.querySelectorAll('[data-zoom]').forEach(b=>b.onclick=()=>{S.ui.zoom=b.dataset.zoom;save();applyZoom();lastView='';render(true)});const rdG=()=>{S.gh={repo:$('#gRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$|\/$/g,''),branch:$('#gBr').value.trim()||'main',token:$('#gTok').value.trim()}};
   const msg=m=>{const el=$('#gMsg');if(el)el.textContent=m};
   $('#fPf').onsubmit=e=>{e.preventDefault();const p=S.perfil;p.nombre=$('#pN').value.trim()||p.nombre;p.rut=$('#pRut').value.trim();p.cuenta=$('#pCta').value.trim();p.banco=$('#pBco').value.trim();p.sucursal=$('#pSuc').value.trim();rdG();save();toast('Configuración guardada');if(ghOn())$('#gTest').click();else{lastView='';render(true)}};
   $('#gTest').onclick=async()=>{rdG();save();if(!ghOn()){msg('Completa repositorio y token.');return}msg('Conectando con GitHub…');
@@ -421,6 +425,6 @@ $('#app').addEventListener('click',e=>{const r=e.target.closest('[data-g]');if(r
 addEventListener('hashchange',()=>{lastView='';render(true)});
 
 /* ---------- arranque ---------- */
-load();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
+load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }

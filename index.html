@@ -40,6 +40,7 @@ nav a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1
 nav a.on{color:var(--y)}
 nav a.big svg{width:30px;height:30px;padding:5px;box-sizing:content-box;background:var(--y);color:#0b1433;border-radius:50%;stroke-width:2.6;margin-top:-14px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 nav a.big{color:var(--ink)}
+nav a{-webkit-tap-highlight-color:transparent;background:none!important}
 nav a .dot{position:absolute;top:2px;right:calc(50% - 22px);width:10px;height:10px;border-radius:50%;background:var(--r);border:2px solid #0e1a42}
 .gear{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--mut);border:1px solid var(--line)}.gear svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8}.gear.on{color:var(--y);border-color:var(--y)}
 main{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
@@ -122,7 +123,40 @@ td.n,th.n{text-align:right;white-space:nowrap}
 .fil input{font:16px "Red Hat Text";padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--ink);min-height:44px}
 @media(max-width:820px){.fuentes{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:820px){.hero,.grid2{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.f2{grid-template-columns:minmax(0,1fr)}.kpi .v{font-size:22px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
+@media(max-width:600px){.kpi .v{font-size:22px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
+
+/* ---- pantallas angostas (Samsung A05 y similares, ~360 px): todo más compacto ---- */
+@media(max-width:480px){
+body{font-size:14px;line-height:1.45}
+.wrap{padding:0 10px}
+header{padding:8px 0 6px}.logo{font-size:19px;gap:6px}.logo svg{width:26px;height:26px}.gear{width:34px;height:34px}.gear svg{width:19px;height:19px}
+main{padding-top:12px}
+h2{font-size:21px}h3{font-size:16px}
+.hero{gap:10px;margin-bottom:12px}.big{padding:14px;border-radius:14px}.big .fig1{font-size:32px;margin:2px 0 8px}.big .lbl{font-size:12.5px}
+.panel{padding:12px;border-radius:14px}.panel>h3{margin-bottom:6px}
+.kpis{gap:8px}.kpi{padding:10px}.kpi .v{font-size:18px}.kpi .l{font-size:12px}
+.row{padding:8px;gap:8px;margin-bottom:6px}.row .ic{width:34px;height:34px;font-size:11px}.row .tx b{font-size:14px}.row .tx small{font-size:12px}.row .am{font-size:15px}
+.pill{font-size:11px;padding:1px 7px}.al{font-size:11px}
+.btn{min-height:40px;font-size:14px;padding:0 12px;border-radius:10px}
+.slip{padding:14px 12px 18px}.slip .dash{margin:12px 0}.slip h2{font-size:20px}
+.slip label{font-size:12px;margin-bottom:2px}
+.slip input,.slip select,.slip textarea{font-size:15px;padding:7px 9px;min-height:40px;border-radius:8px}
+.slip textarea{min-height:56px}
+.f2{gap:8px;margin-bottom:8px}.f1{margin-bottom:8px}
+.stp{font-size:12px;margin-bottom:6px}
+.chips{gap:6px}.chip{font-size:13px;min-height:36px;padding:0 11px}
+.drop{gap:10px;padding:10px}.drop img,.th,.th img,.drop .ph{width:64px;height:64px}.drop small{font-size:12px}
+.tot{font-size:28px}.warn{font-size:13px;padding:8px 10px}
+.hb{margin-bottom:7px}.hb .t{font-size:13px}.hb .tr{height:7px}
+.fil{gap:6px;margin-bottom:10px}.fil select,.fil input{font-size:14px;min-height:40px;padding:6px 10px}
+.vf input,.vf select{font-size:14px;min-height:40px;padding:6px 9px}.vf label{font-size:12px}
+.vis{padding:10px}.empty{padding:14px;font-size:13px}.note{font-size:12px}
+.dl{font-size:13px;gap:4px 10px}
+nav{padding:4px 2px calc(4px + env(safe-area-inset-bottom))}nav a{min-height:46px;font-size:10.5px}nav a svg{width:21px;height:21px}nav a.big svg{width:24px;height:24px;padding:5px;margin-top:-12px}
+main{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}
+.toast{bottom:calc(76px + env(safe-area-inset-bottom))!important;font-size:13px;padding:10px 14px}
+.ov{padding:12px 6px}
+}
 @media(prefers-reduced-motion:no-preference){.slip{animation:pr .35s ease-out}@keyframes pr{from{transform:translateY(-14px);opacity:0}}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
