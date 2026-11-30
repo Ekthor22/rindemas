@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>RindeMás</title>
 <meta name="theme-color" content="#0b1433">
+<meta name="color-scheme" content="dark">
+<meta name="darkreader-lock">
 <meta name="description" content="Rendición de gastos con foto de boleta, aprobación y nómina de pago.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -158,6 +160,13 @@ main{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}
 .ov{padding:12px 6px}
 }
 @media(prefers-reduced-motion:no-preference){.slip{animation:pr .35s ease-out}@keyframes pr{from{transform:translateY(-14px);opacity:0}}}
+/* ---- estructura tipo app: la barra inferior nunca queda fuera de la pantalla ---- */
+html,body{height:100%}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+header{position:static!important;flex:none;width:100%;box-sizing:border-box}
+#scroller{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+main{padding-bottom:20px!important}
+nav{position:static!important;flex:none}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -167,9 +176,9 @@ main{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}
     <div class="logo"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M6 3h22v26l-3.7-2.4L20.6 29l-3.6-2.4L13.4 29l-3.7-2.4L6 29z" fill="#f6f3ea"/><path d="M11 10h12M11 15h12M11 20h7" stroke="#0b1433" stroke-width="2.4" stroke-linecap="round"/><circle cx="25" cy="22" r="6" fill="#f7e463"/><path d="M25 19v6M22 22h6" stroke="#0b1433" stroke-width="2.2" stroke-linecap="round"/></svg><span>Rinde<b>Más</b></span></div>
     <div class="who"><span id="whoName"></span><span id="roleSw"></span></div>
   </div>
-  <nav id="nav"></nav>
 </header>
-<main class="wrap" id="app"></main>
+<div id="scroller"><main class="wrap" id="app"></main></div>
+<nav id="nav"></nav>
 <div class="ov" id="ov" role="dialog" aria-modal="true"><div class="slipw"><div class="slip" id="ovBody"></div></div></div>
 <div class="toast" id="toast" role="status"></div>
 <input type="file" id="file" accept="image/*" hidden>
@@ -180,7 +189,7 @@ main{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script src="excel.js"></script>
-<script src="app.js"></script>
+<script src="excel.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

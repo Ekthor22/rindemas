@@ -390,7 +390,7 @@ after.mis=()=>{$('#fM').onchange=e=>{fMes=e.target.value;render()};$('#fC').onch
 /* ---------- configuración ---------- */
 function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const pend=mine().filter(([,g])=>g.gh!=='ok').length;
   const inp=(id,l,v,ex='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v||'')}" ${ex}></div>`;const ob='style="color:var(--pink);border-color:#cfc9b8"';
-  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><div class="dash"></div><h3>Tamaño de pantalla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 8px">Si no ves la app completa en tu teléfono, elige un tamaño más chico.</p>
+  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><p class="note" style="color:#6b6f82;margin:2px 0 0">RindeMás versión ${APPV}</p><div class="dash"></div><h3>Tamaño de pantalla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 8px">Si no ves la app completa en tu teléfono, elige un tamaño más chico.</p>
   <div class="chips" style="margin-bottom:6px">${ZOOMS.map(([z,l])=>`<button type="button" class="chip ${zoomVal()===z?'on':''}" data-zoom="${z}">${l}</button>`).join('')}</div><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
   <div class="f2">${inp('pN','Nombre completo',p.nombre,'required')}${inp('pRut','RUT',p.rut)}</div>
   <div class="f2">${inp('pCta','Cuenta corriente N°',p.cuenta,'inputmode="numeric"')}${inp('pBco','Banco',p.banco)}</div>
@@ -440,9 +440,12 @@ function closeOv(){$('#ov').classList.remove('on')}
 $('#ov').onclick=e=>{if(e.target.id==='ov')closeOv()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOv();if((e.key==='Enter'||e.key===' ')&&e.target.dataset?.g){e.preventDefault();openG(e.target.dataset.g)}});
 $('#app').addEventListener('click',e=>{const r=e.target.closest('[data-g]');if(r)openG(r.dataset.g)});
-addEventListener('hashchange',()=>{lastView='';render(true)});
+addEventListener('hashchange',()=>{lastView='';render(true);const sc=$('#scroller');if(sc)sc.scrollTop=0});
 
 /* ---------- arranque ---------- */
 load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+const APPV='7';
+/* actualización: busca versión nueva al abrir y recarga una vez cuando llega */
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
+  let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}
 }
