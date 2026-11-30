@@ -1,5 +1,5 @@
-const C='rindemas-v7';
-const CORE=['./','index.html','app.js?v=7','excel.js?v=7','plantilla.xlsx','data/cartera.json','manifest.json','icon.svg','icon-192.png','icon-512.png'];
+const C='rindemas-v8';
+const CORE=['./','index.html','app.js?v=8','excel.js?v=8','plantilla.xlsx','data/cartera.json','manifest.json','icon.svg','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);

@@ -44,7 +44,14 @@ let _dm=null,_dmKey='';
 function deudas(corte){corte=corte||today();if(_dm&&_dmKey===corte)return _dm;const m={};for(const d of COB?.docs||[]){const [cod,saldo,ven]=d;if(saldo<=0)continue;const x=m[cod]||(m[cod]={total:0,venc:0,docs:0,dias:0});x.total+=saldo;if(ven<corte){x.venc+=saldo;x.docs++;x.dias=Math.max(x.dias,Math.round((new Date(corte)-new Date(ven))/864e5))}}_dm=m;_dmKey=corte;return m}
 const comunas=()=>[...new Set((CART?.clientes||[]).map(c=>c[4]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
 
-function dl(blob,fname){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+/* ---------- app Android (APK): el puente nativo guarda en Descargas y abre Compartir ---------- */
+const NATIVO=!!(window.AndroidBridge&&window.AndroidBridge.shareFile);
+const blob64=b=>new Promise((r,j)=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]||'');f.onerror=j;f.readAsDataURL(b)});
+async function nativo(blob,fname,modo){const b=await blob64(blob);const mime=blob.type||(/\.xlsx$/i.test(fname)?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/octet-stream');
+  if(modo==='guardar'){const e=window.AndroidBridge.saveFile(b,fname,mime);if(!e){toast('Guardado en Descargas/RindeMas');return true}toast('No pude guardarlo ('+e+'): usa Compartir')}
+  window.AndroidBridge.shareFile(b,fname,mime);return true}
+window._rmBack=()=>{const o=$('#ov');if(o&&o.classList.contains('on')){closeOv();return true}if(cur()!=='inicio'){location.hash='#inicio';return true}return false};
+function dl(blob,fname){if(NATIVO){nativo(blob,fname,'guardar');return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
 /* ---------- borrador: lo leído se guarda en el teléfono al instante, aunque salgas sin tocar Guardar ---------- */
 let dT=null;
 function draftSave(now){if(!draft)return;clearTimeout(dT);const w=()=>filePut('draft',{draft,editId,t:Date.now()}).catch(()=>{});if(now)w();else dT=setTimeout(w,600)}
@@ -281,9 +288,9 @@ after.planilla=()=>{bindFuentes();const x=S.xcfg;
   ['#xD','#xH','#xDep'].forEach(s=>$(s).onchange=()=>{rd();lastView='';render(true)});['#xP','#xO','#xKi','#xKf'].forEach(s=>$(s).onchange=rd);
   $('#fX').onsubmit=async e=>{e.preventDefault();rd();const b=$('#xGen');b.disabled=true;b.textContent='Generando…';
     try{lastXlsx=await buildExcel(x.desde,x.hasta);
-      $('#xOut').innerHTML=`<button type="button" class="btn ok" id="xDl">Guardar / compartir Excel</button><button type="button" class="btn gh" id="xDl2">Descargar</button><span class="note">${esc(lastXlsx.fname)}</span>`;
+      $('#xOut').innerHTML=NATIVO?`<button type="button" class="btn ok" id="xDl2">Guardar en Descargas</button><button type="button" class="btn gh" id="xDl">Compartir (WhatsApp, Drive…)</button><span class="note">${esc(lastXlsx.fname)}</span>`:`<button type="button" class="btn ok" id="xDl">Guardar / compartir Excel</button><button type="button" class="btn gh" id="xDl2">Descargar</button><span class="note">${esc(lastXlsx.fname)}</span>`;
       $('#xDl').onclick=()=>saveFile(lastXlsx.blob,lastXlsx.fname);$('#xDl2').onclick=()=>dl(lastXlsx.blob,lastXlsx.fname);
-      toast('Excel listo: toca "Guardar / compartir"');
+      toast(NATIVO?'Excel listo: guárdalo en Descargas o compártelo':'Excel listo: toca "Guardar / compartir"');
       if(ghOn()&&$('#xGh')?.checked){try{await ghPut('planillas/'+lastXlsx.fname,await blobB64(lastXlsx.blob),'Planilla '+lastXlsx.fname);toast('Excel listo y guardado en GitHub')}catch(err){toast('No se pudo guardar en GitHub: '+err.message)}}}
     catch(err){toast(err.message||'No se pudo generar el Excel')}
     b.disabled=false;b.textContent='Generar Excel'}};
@@ -343,7 +350,7 @@ const ICO={inicio:'<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1
 const ico=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg>`;
 const NAVB=[['inicio','Inicio'],['mis','Gastos'],['nueva','Subir'],['visitas','Visitas'],['planilla','Excel']];
 function drawNav(){const c=cur();$('#nav').innerHTML=NAVB.map(([k,l])=>`<a href="#${k}" class="${k===c?'on':''} ${k==='nueva'?'big':''}" aria-label="${l}">${ico(k)}<span>${l}</span>${k==='nueva'&&hayDraft()?'<i class="dot"></i>':''}</a>`).join('');
-  $('#whoName').textContent=S.perfil?.nombre||'';$('#roleSw').innerHTML=(instP||isIOS()&&!standalone()?'<button class="btn gh" id="bInst" style="min-height:36px;font-size:13px;padding:0 12px">Instalar</button>':'')+`<a href="#perfil" class="gear ${c==='perfil'?'on':''}" aria-label="Configuración">${ico('perfil')}</a>`}
+  $('#whoName').textContent=S.perfil?.nombre||'';$('#roleSw').innerHTML=(!NATIVO&&(instP||isIOS()&&!standalone())?'<button class="btn gh" id="bInst" style="min-height:36px;font-size:13px;padding:0 12px">Instalar</button>':'')+`<a href="#perfil" class="gear ${c==='perfil'?'on':''}" aria-label="Configuración">${ico('perfil')}</a>`}
 let lastView='';
 function render(force){if(!S.perfil){setup();return}const v=cur();drawNav();if(v==='nueva'&&lastView==='nueva'&&!force)return;lastView=v;
   const fn={inicio:vInicio,nueva:vNueva,mis:vMis,visitas:vVisitas,planilla:vPlanilla,perfil:vPerfil}[v];$('#app').innerHTML=fn();after[v]&&after[v]()}
@@ -390,7 +397,7 @@ after.mis=()=>{$('#fM').onchange=e=>{fMes=e.target.value;render()};$('#fC').onch
 /* ---------- configuración ---------- */
 function vPerfil(){const n=Object.keys(S.gastos).length,p=S.perfil,G=S.gh;const pend=mine().filter(([,g])=>g.gh!=='ok').length;
   const inp=(id,l,v,ex='')=>`<div><label for="${id}">${l}</label><input id="${id}" value="${esc(v||'')}" ${ex}></div>`;const ob='style="color:var(--pink);border-color:#cfc9b8"';
-  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2><p class="note" style="color:#6b6f82;margin:2px 0 0">RindeMás versión ${APPV}</p><div class="dash"></div><h3>Tamaño de pantalla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 8px">Si no ves la app completa en tu teléfono, elige un tamaño más chico.</p>
+  return `<div class="slipw"><form class="slip" id="fPf"><h2>Configuración</h2>${NATIVO?'':`<a class="btn" href="https://github.com/Ekthor22/rindemas/releases/latest/download/RindeMas.apk" style="background:#0b1433;color:var(--y);margin:10px 0 4px;text-decoration:none">Descargar app Android (APK)</a>`}<p class="note" style="color:#6b6f82;margin:2px 0 0">RindeMás versión ${APPV}${NATIVO?' · app Android '+esc(window.AndroidBridge.version()):' · web'}</p><div class="dash"></div><h3>Tamaño de pantalla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 8px">Si no ves la app completa en tu teléfono, elige un tamaño más chico.</p>
   <div class="chips" style="margin-bottom:6px">${ZOOMS.map(([z,l])=>`<button type="button" class="chip ${zoomVal()===z?'on':''}" data-zoom="${z}">${l}</button>`).join('')}</div><div class="dash"></div><h3>Mis datos para la planilla</h3><p style="font-size:13px;color:#6b6f82;margin:4px 0 10px">Van a la hoja Matriz del Excel y quedan solo en este teléfono.</p>
   <div class="f2">${inp('pN','Nombre completo',p.nombre,'required')}${inp('pRut','RUT',p.rut)}</div>
   <div class="f2">${inp('pCta','Cuenta corriente N°',p.cuenta,'inputmode="numeric"')}${inp('pBco','Banco',p.banco)}</div>
@@ -418,7 +425,7 @@ $('#imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
   for(const g of Object.values(S.gastos)){g.uid='yo';if(!g.nimg&&g.img)g.nimg=1}save();toast('Respaldo restaurado');location.hash='#inicio';render(true)};
 
 /* ---------- guardar o compartir archivos (en el celular "descargar" abre el archivo; compartir permite guardarlo) ---------- */
-async function saveFile(blob,fname){const f=new File([blob],fname,{type:blob.type||'application/octet-stream'});
+async function saveFile(blob,fname){if(NATIVO)return nativo(blob,fname,'compartir');const f=new File([blob],fname,{type:blob.type||'application/octet-stream'});
   if(navigator.canShare&&/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)){try{if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:fname});return true}}catch(e){if(e.name==='AbortError')return false}}
   dl(blob,fname);return true}
 
@@ -444,8 +451,8 @@ addEventListener('hashchange',()=>{lastView='';render(true);const sc=$('#scrolle
 
 /* ---------- arranque ---------- */
 load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
-const APPV='7';
+const APPV='8';
 /* actualización: busca versión nueva al abrir y recarga una vez cuando llega */
-if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
+if(!NATIVO&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
   let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}
 }

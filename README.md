@@ -54,9 +54,20 @@ planillas/Rendicion_<nombre>_AAAA-MM.xlsx                    (Excel del mes, se 
 
 Desde otro teléfono se recuperan con *Recuperar desde GitHub*.
 
-## Instalar en el celular
+## Instalar en el celular (APK Android)
 
-Abre https://ekthor22.github.io/rindemas/. En Android toca **Instalar app** (arriba a la derecha) o, en el menú de Chrome, *Instalar aplicación*. En iPhone, en Safari: Compartir → *Agregar a pantalla de inicio*.
+Descarga directa, siempre la última versión:
+**https://github.com/Ekthor22/rindemas/releases/latest/download/RindeMas.apk**
+
+1. Abre el vínculo en el celular y descarga `RindeMas.apk`.
+2. Toca el archivo descargado. Android pide *Permitir instalar apps desconocidas* para el navegador o *Mis archivos*: actívalo una vez y toca **Instalar**.
+3. Si aparece *Play Protect no reconoce esta app*: **Más detalles → Instalar de todos modos** (sale porque no viene de Play Store).
+
+La app trae todo adentro (planilla, cartera, generador de Excel y lector del timbre SII) y no depende de Chrome ni de Samsung Internet. Agrega cámara directa, galería, **Guardar en Descargas/RindeMas** y **Compartir** (WhatsApp, Drive, Gmail), y el botón Atrás vuelve a Inicio antes de salir. Para leer el texto de la boleta (OCR) necesita internet la primera vez.
+
+Cada cambio en `main` compila un APK nuevo (`.github/workflows/apk.yml`) en el mismo vínculo: se instala encima y conserva los datos. La llave de firma no está en el repositorio: se guarda en la caché privada de Actions, o en los secretos `ANDROID_KEYSTORE_B64` y `ANDROID_KEYSTORE_PASS` si se configuran.
+
+La versión web sigue disponible en https://ekthor22.github.io/rindemas/.
 
 ## Desarrollo
 
