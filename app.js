@@ -236,6 +236,7 @@ function vVisitas(){if(!vst.fecha)vst.fecha=today();const dm=deudas(vst.fecha);
   const totCom=cl.reduce((s,c)=>s+(dm[c[0]]?.venc||0),0);
   return `<h2 style="margin-bottom:6px">Plan de visitas</h2><p class="note" style="margin:0 0 14px">Elige la comuna que visitas y agrega a los clientes con deuda vencida. Se completa la hoja <b>Detalle</b> de la planilla.</p>
   ${fuentesHtml()}
+  <div class="panel" style="margin-bottom:16px"><h3>Desde mis boletas</h3><p class="note" style="margin:4px 0 10px">Busca las comunas que aparecen en tus boletas del período de la planilla (${esc(fdate(periodo().desde))} al ${esc(fdate(periodo().hasta))}) y agrega a sus clientes con deuda vencida, con la fecha de la primera boleta en esa comuna.</p><button class="btn pri" id="vAuto" ${COB?'':'disabled'}>Agregar clientes con deuda vencida de mis comunas</button>${COB?'':'<span class="note" style="margin-left:8px">Primero carga la cobranza.</span>'}</div>
   <div class="grid2"><div class="panel"><h3>Clientes de la comuna</h3>
   <div class="fil" style="margin-top:10px"><input id="vCom" list="dlCom2" placeholder="Comuna" value="${esc(vst.com)}" aria-label="Comuna" style="flex:1 1 160px"><input type="date" id="vF" value="${esc(vst.fecha)}" aria-label="Fecha de visita"><input id="vQ" placeholder="Buscar cliente" value="${esc(vst.q)}" aria-label="Buscar" style="flex:1 1 140px"><label class="chk"><input type="checkbox" id="vD" ${vst.deuda?'checked':''}>Solo deuda vencida</label></div>
   <datalist id="dlCom2">${comunas().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
@@ -245,6 +246,14 @@ function vVisitas(){if(!vst.fecha)vst.fecha=today();const dm=deudas(vst.fecha);
     <div class="f2 vf"><label>Objetivo<select data-v="${esc(id)}" data-k="obj">${OBJ.map(x=>`<option ${x===v.obj?'selected':''}>${esc(x)}</option>`).join('')}</select></label><label>Deuda vencida ($)<input data-v="${esc(id)}" data-k="deuda" value="${esc(v.deuda||0)}" inputmode="numeric"></label></div>
     <div class="f2 vf"><label>Acciones / observaciones<input data-v="${esc(id)}" data-k="acc" value="${esc(v.acc||'')}"></label><label>Resultado / seguimiento<input data-v="${esc(id)}" data-k="res" value="${esc(v.res||'')}"></label></div></div>`).join('')||'<div class="empty">Aún no agregas visitas.</div>'}</div></div>`}
 after.visitas=()=>{bindFuentes();
+  $('#vAuto').onclick=()=>{const x=periodo();const N=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+    const coms=[...new Set((CART?.clientes||[]).map(c=>N(c[4])).filter(k=>k.length>=4))];const vis={};
+    for(const g of Object.values(S.gastos)){if(g.fecha<x.desde||g.fecha>x.hasta)continue;const t=N(g.comercio+' '+(g.loc||''));
+      for(const k of coms)if(new RegExp('\\b'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(t)){if(!vis[k]||g.fecha<vis[k])vis[k]=g.fecha}}
+    const dm=deudas();const ya=new Set(Object.values(S.visitas).map(v=>v.cod||v.rut));let n=0,tot=0;
+    for(const [k,fecha] of Object.entries(vis))for(const c of (CART?.clientes||[]).filter(c=>N(c[4])===k&&dm[c[0]]?.venc>0)){if(ya.has(c[0]))continue;ya.add(c[0]);const d=dm[c[0]];
+      S.visitas[uid()]={fecha,cod:c[0],razon:c[1],rut:c[3],comuna:c[4],vend:c[7],deuda:Math.round(d.venc),obj:'Cobranza',acc:`Deuda vencida ${d.docs} doc. · máx. ${d.dias} días · saldo total ${money(d.total)}`,res:''};n++;tot+=d.venc}
+    save();toast(n?`Agregados ${n} clientes · deuda vencida ${money(tot)} (${Object.keys(vis).length} comunas)`:Object.keys(vis).length?'Sin clientes con deuda vencida en esas comunas':'No encontré comunas en tus boletas: escribe la comuna en "Localización"');lastView='';render(true)};
   const re=()=>{lastView='';render(true)};
   $('#vCom').onchange=e=>{vst.com=e.target.value.trim();re()};$('#vF').onchange=e=>{vst.fecha=e.target.value||today();re()};$('#vD').onchange=e=>{vst.deuda=e.target.checked;re()};
   let qt;$('#vQ').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{vst.q=e.target.value;re();const el=$('#vQ');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}},350)};
@@ -459,7 +468,7 @@ addEventListener('hashchange',()=>{lastView='';render(true);const sc=$('#scrolle
 
 /* ---------- arranque ---------- */
 load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
-const APPV='10';
+const APPV='11';
 /* actualización: busca versión nueva al abrir y recarga una vez cuando llega */
 if(!NATIVO&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
   let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}
