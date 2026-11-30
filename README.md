@@ -18,13 +18,14 @@ App personal de **rendición de gastos de jefatura** (Grupo Vector). Se usa desd
 |---|---|
 | Combustible | D |
 | Estacionamiento | E |
-| Peaje / Pasajes | F |
+| Peaje | F |
+| Pasaje | F |
 | Alimentación | G |
 | Librería | H |
 | Otros | I |
 | Alojamiento | J |
 
-En la hoja Matriz, "Otros" incluye Librería.
+Peaje y Pasaje son categorías distintas en la app (y en las carpetas de GitHub), y ambas van a la columna F "PEAJE/PASAJES" de la planilla. En la hoja Matriz, "Otros" incluye Librería.
 
 ## Lectura de boletas y facturas
 
@@ -46,8 +47,8 @@ En **Configuración** se ingresa un **repositorio de datos privado** (por ejempl
 Cada boleta guardada se sube a:
 
 ```
-boletas/AAAA-MM/<Categoría>/<fecha>_<comercio>_<id>.json   (datos leídos)
-boletas/AAAA-MM/<Categoría>/<fecha>_<comercio>_<id>_fotoN.jpg
+boletas/AAAA-MM/<Categoría>/<Categoría>_<fecha>_<comercio>_<id>.json   (datos leídos)
+boletas/AAAA-MM/<Categoría>/<Categoría>_<fecha>_<comercio>_<id>_fotoN.jpg
 planillas/Rendicion_<nombre>_AAAA-MM.xlsx                    (Excel del mes, se regenera con cada boleta)
 ```
 
