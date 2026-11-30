@@ -72,6 +72,9 @@ const ddmmyyyy=d=>d?d.split('-').reverse().join('/'):'';
 const ddmmyyyy2=d=>d?d.split('-').reverse().join('-'):'';
 
 const colL=n=>{let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+/* desplaza hacia abajo (k filas) todas las filas desde 'from', con sus celdas */
+function shiftRows(x,from,k){return x.replace(/<row [^>]*?r="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g,(m,r)=>{r=+r;if(r<from)return m;const nr=r+k;
+  return m.replace(/(<row [^>]*?)r="\d+"/,'$1r="'+nr+'"').replace(/ r="([A-Z]+)\d+"/g,(q,c)=>' r="'+c+nr+'"')}).replace(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"\/>/g,(m,a,r1,b,r2)=>+r1>=from?`<mergeCell ref="${a}${+r1+k}:${b}${+r2+k}"/>`:m)}
 async function addSheet(zip,name,header,data){
   let wb=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string'),ct=await zip.file('[Content_Types].xml').async('string');
   let n=1;while(zip.file(`xl/worksheets/sheet${n}.xml`))n++;
@@ -91,16 +94,22 @@ async function generate(o){
   const COLS=['D','E','F','G','H','I','J'];
   /* --- Matriz Detalle --- */
   let x=await rd(paths['Matriz Detalle']);
-  const gs=o.gastos.slice(0,31);const sums=Object.fromEntries(COLS.map(c=>[c,0]));let tot=0;
-  for(let i=0;i<31;i++){const r=11+i,g=gs[i];
-    x=setCell(x,'B'+r,g?serial(g.fecha):null,r<=40?121:undefined);
+  /* la plantilla trae 31 filas (11..41); si hay más gastos se insertan filas (copia del formato de la fila 40) antes de la 41 */
+  const gs=o.gastos;const nR=Math.max(31,gs.length),extra=nR-31,lastR=41+extra,T=42+extra;
+  if(extra>0){x=shiftRows(x,41,extra);const r40=(new RegExp('<row [^>]*?r="40"[^>]*?(?:/>|>[\\s\\S]*?</row>)').exec(x)||[''])[0];
+    let ins='';for(let k=0;k<extra;k++){const rn=41+k;ins+=r40.replace(/(<row [^>]*?)r="40"/,'$1r="'+rn+'"').replace(/ r="([A-Z]+)40"/g,' r="$1'+rn+'"')}
+    const pos=x.search(new RegExp('<row [^>]*?r="'+(41+extra)+'"'));x=x.slice(0,pos)+ins+x.slice(pos);
+    x=x.replace(/<dimension ref="([A-Z]+\d+):([A-Z]+)(\d+)"\/>/,(m,a,c,r)=>`<dimension ref="${a}:${c}${+r+extra}"/>`)}
+  const sums=Object.fromEntries(COLS.map(c=>[c,0]));let tot=0;
+  for(let i=0;i<nR;i++){const r=11+i,g=gs[i];
+    x=setCell(x,'B'+r,g?serial(g.fecha):null,r<lastR?121:undefined);
     x=setCell(x,'C'+r,g?g.loc:null);
     for(const c of COLS)x=setCell(x,c+r,g&&g.col===c?+g.monto:null);
     if(g){sums[g.col]+=+g.monto;tot+=+g.monto}
     x=setCell(x,'K'+r,{f:`SUM(D${r}:J${r})`,v:g?+g.monto:0})}
-  for(const c of COLS)x=setCell(x,c+'42',{f:`SUM(${c}11:${c}41)`,v:sums[c]});
-  x=setCell(x,'K42',{f:'SUM(D42:J42)',v:tot});
-  const dep=+o.deposito||0;x=setCell(x,'K43',dep);x=setCell(x,'K44',{f:'SUM(K11:K41)',v:tot});x=setCell(x,'K45',{f:'+K44-K43',v:tot-dep});
+  for(const c of COLS)x=setCell(x,c+T,{f:`SUM(${c}11:${c}${lastR})`,v:sums[c]});
+  x=setCell(x,'K'+T,{f:`SUM(D${T}:J${T})`,v:tot});
+  const dep=+o.deposito||0;x=setCell(x,'K'+(T+1),dep);x=setCell(x,'K'+(T+2),{f:`SUM(K11:K${lastR})`,v:tot});x=setCell(x,'K'+(T+3),{f:`+K${T+2}-K${T+1}`,v:tot-dep});
   x=setCell(x,'H3','DESDE: '+ddmmyyyy2(o.desde));x=setCell(x,'I3','HASTA: '+ddmmyyyy2(o.hasta));
   x=setCell(x,'B6','PATENTE: '+(o.patente||''));x=setCell(x,'J5',o.orden||null);
   const kmi=+o.kmi||0,kmf=+o.kmf||0;x=setCell(x,'C7',kmi||null);x=setCell(x,'E7',kmf||null);x=setCell(x,'G7',kmi&&kmf?kmf-kmi:null);
@@ -111,7 +120,7 @@ async function generate(o){
   x=setCell(x,'B9',o.nombre||'');x=setCell(x,'A31','12.- SOLICITANTE: '+(o.nombre||''));
   x=setCell(x,'A13',o.cuenta||'');x=setCell(x,'C13',o.sucursal||'');x=setCell(x,'E13',o.banco||'');x=setCell(x,'F13',o.rut||'');
   x=setCell(x,'A34',serial(o.emision));
-  const ref=c=>`'Matriz Detalle'!${c}42`;
+  const ref=c=>`'Matriz Detalle'!${c}${T}`;
   const L={23:['D'],24:['E'],25:['F'],26:['J'],27:['G'],28:['I','H']};let d=0;
   for(const [r,cs] of Object.entries(L)){const v=cs.reduce((s,c)=>s+sums[c],0);d+=v;x=setCell(x,'L'+r,{f:'+'+cs.map(ref).join('+'),v})}
   x=setCell(x,'I28','Otros y librería');
@@ -139,6 +148,7 @@ async function generate(o){
   let rels=await rd('xl/_rels/workbook.xml.rels');rels=rels.replace(/<Relationship [^>]*?calcChain[^>]*?\/>/,'');wr('xl/_rels/workbook.xml.rels',rels);
   let ct=await rd('[Content_Types].xml');ct=ct.replace(/<Override [^>]*?calcChain[^>]*?\/>/,'');wr('[Content_Types].xml',ct);
   let wb=await rd('xl/workbook.xml');wb=wb.replace(/<calcPr([^>]*?)\/>/,(m,a)=>`<calcPr${a.replace(/ fullCalcOnLoad="[^"]*"/,'')} fullCalcOnLoad="1"/>`);
+  wb=wb.replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="\d+">'Matriz Detalle'!\$B\$1:\$L\$)\d+/,(m,g)=>g+(45+extra));
   wb=wb.replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="\d+">)Detalle!\$A\$1:\$[A-Z]+\$\d+/,(m,g)=>g+'Detalle!$A$1:$O$'+last);wr('xl/workbook.xml',wb);
   if(o.cartera)await addSheet(zip,'CARTERA',o.cartera.header,o.cartera.rows);
   if(o.cob)await addSheet(zip,'COBRANZA',o.cob.header,o.cob.rows);

@@ -270,14 +270,13 @@ function vPlanilla(){const x=periodo();const gs=gastosPeriodo();const vs=Object.
   <div class="f2 vf"><label>Km inicial<input id="xKi" value="${esc(x.kmi||'')}" inputmode="numeric"></label><label>Km final<input id="xKf" value="${esc(x.kmf||'')}" inputmode="numeric"></label></div>
   <div class="f1 vf"><label>Monto depositado por Vector (anticipo)<input id="xDep" value="${esc(x.deposito||'')}" inputmode="numeric"></label></div>
   ${falta.length?`<div class="warn" style="margin-top:6px">Completa en <a href="#perfil">Configuración</a>: ${falta.map(k=>({nombre:'nombre',cuenta:'cuenta corriente',banco:'banco'}[k])).join(', ')}.</div>`:''}
-  ${gs.length>31?`<div class="warn" style="margin-top:6px">La hoja Matriz Detalle tiene 31 filas y el período tiene ${gs.length} gastos: acorta el período.</div>`:''}
-  <div class="bar" style="margin-top:14px"><button class="btn pri" id="xGen" ${gs.length>31?'disabled':''}>Generar Excel</button>${ghOn()?`<label class="chk"><input type="checkbox" id="xGh" checked>Guardar copia en GitHub</label>`:''}</div>
+  <div class="bar" style="margin-top:14px"><button class="btn pri" id="xGen">Generar Excel</button>${ghOn()?`<label class="chk"><input type="checkbox" id="xGh" checked>Guardar copia en GitHub</label>`:''}</div>
   <div id="xOut" class="bar" style="margin-top:10px"></div></form>
   <div class="panel"><h3>${gs.length} gastos · ${money(tot)}</h3><div style="margin-top:10px">${by.map(([n,v])=>`<div class="hb"><div class="t"><span>${esc(n)}</span><span>${money(v)}</span></div><div class="tr"><i style="width:${v/mx*100}%"></i></div></div>`).join('')}</div>
   <p class="note" style="margin-top:10px">Saldo a reembolsar: <b>${money(tot-(+x.deposito||0))}</b> · ${vs.length} visitas en el período.</p></div></div>`}
 async function buildExcel(desde,hasta){if(!window.XL||!window.JSZip)throw new Error('Necesitas conexión la primera vez para cargar el generador de Excel');
   const x=S.xcfg;const tpl=await (await fetch('plantilla.xlsx')).arrayBuffer();const corte=today();const ord=Object.fromEntries(S.cfg.cats.map((c,i)=>[c.n,i]));
-  const gs=Object.values(S.gastos).filter(g=>g.fecha>=desde&&g.fecha<=hasta).sort((a,b)=>(ord[a.cat]??9)-(ord[b.cat]??9)||a.fecha.localeCompare(b.fecha)).slice(0,31).map(g=>({fecha:g.fecha,loc:[g.cat,g.comercio,g.loc].filter(Boolean).join(' - '),col:(S.cfg.cats.find(c=>c.n===g.cat)||{col:'I'}).col,monto:+g.monto}));
+  const gs=Object.values(S.gastos).filter(g=>g.fecha>=desde&&g.fecha<=hasta).sort((a,b)=>(ord[a.cat]??9)-(ord[b.cat]??9)||a.fecha.localeCompare(b.fecha)).map(g=>({fecha:g.fecha,loc:[g.cat,g.comercio,g.loc].filter(Boolean).join(' - '),col:(S.cfg.cats.find(c=>c.n===g.cat)||{col:'I'}).col,monto:+g.monto}));
   const vs=Object.values(S.visitas).filter(v=>v.fecha>=desde&&v.fecha<=hasta).sort((a,b)=>a.fecha.localeCompare(b.fecha));
   const full=await fileGet('cartera_full');const cartera=full||(CART?{header:['Código','Razón social','Nombre','Rut','Comuna','Ciudad','Dirección','Vendedor','Condición de venta'],rows:CART.clientes}:null);
   const cob=COB?{header:['Código Cliente','Razón Social','Teléfono','Tipo Dcto.','Número','Fecha Emisión','Fecha Vencimiento','Monto Original','Saldo','Nombre Vendedor','Status','Días vencido'],rows:COB.docs.map(d=>{const v=d[2]<corte&&d[1]>0;return [d[0],d[4],d[9]||'',d[6],d[3],fdate(d[7]),fdate(d[2]),d[8],d[1],d[5],d[1]<=0?'SIN SALDO':v?'VENCIDO':'POR VENCER',v?Math.round((new Date(corte)-new Date(d[2]))/864e5):0]})}:null;
@@ -451,7 +450,7 @@ addEventListener('hashchange',()=>{lastView='';render(true);const sc=$('#scrolle
 
 /* ---------- arranque ---------- */
 load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
-const APPV='8';
+const APPV='9';
 /* actualización: busca versión nueva al abrir y recarga una vez cuando llega */
 if(!NATIVO&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
   let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}
