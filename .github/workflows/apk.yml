@@ -69,7 +69,7 @@ jobs:
           set -e
           W=android/app/src/main/assets/www
           mkdir -p $W/lib $W/data
-          cp index.html app.js excel.js manifest.json icon.svg icon-192.png icon-512.png plantilla.xlsx $W/
+          cp index.html app.js excel.js scan.js manifest.json icon.svg icon-192.png icon-512.png plantilla.xlsx $W/
           cp data/cartera.json $W/data/
           curl -fsSL -o $W/lib/jszip.min.js https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js
           curl -fsSL -o $W/lib/zxing.min.js https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js

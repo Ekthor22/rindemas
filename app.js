@@ -70,7 +70,7 @@ function vNueva(){
   <input type="hidden" id="gK" value="${esc(draft.cat)}">
   <div class="dash"></div>
   <div class="stp">2 · Fotos de la boleta o factura</div>
-  <div class="drop" id="drop">${thumbs||'<div class="ph">＋</div>'}<div><small>Saca la foto con el documento completo y el timbre (código de barras) visible. Puedes agregar hasta 4 fotos.</small><div class="bar" style="margin-top:8px"><button type="button" class="btn" id="bCam" style="background:#0b1433;color:var(--y)">Tomar foto</button><button type="button" class="btn gh" id="bGal" style="color:var(--pink);border-color:#cfc9b8">Galería</button></div></div></div>
+  <div class="drop" id="drop">${thumbs||'<div class="ph">＋</div>'}<div><small>Toca <b>Escanear</b>: se detectan los bordes y la boleta queda recta y nítida, como un escáner. Que se vea entera, con el timbre (código de barras). Hasta 4 páginas.</small><div class="bar" style="margin-top:8px"><button type="button" class="btn" id="bCam" style="background:#0b1433;color:var(--y)">Escanear</button><button type="button" class="btn gh" id="bGal" style="color:var(--pink);border-color:#cfc9b8">Galería</button></div></div></div>
   <div class="ocr" id="ocr">${draft.fuente?esc(draft.fuente):''}</div>
   <div class="dash"></div>
   <div class="stp">3 · Datos del documento</div>
@@ -140,7 +140,12 @@ function prepOCR(c){/* gris + estiramiento de contraste: mejora la lectura en pa
     for(let i=0;i<d.length;i+=4){const v=d[i]>th?255:0;d[i]=d[i+1]=d[i+2]=v}x.putImageData(im,0,0)}catch{}return o}
 async function takeFile(fl){if(!fl.type.startsWith('image/')){toast('Sube una imagen (JPG o PNG)');return}
   if(draft._imgs.length>=4){toast('Máximo 4 fotos por gasto');return}
-  let big;try{const small=await shrink(fl,1100,.65);draft._imgs.push(small.url);draftSave(true);big=await shrink(fl,2200,.92);lastView='';render(true)}catch{toast('No se pudo leer la imagen');return}
+  /* escaneo: en la app Android llega ya recortado por el escáner de Google (rmscan_*); si no, se abre el editor propio */
+  let big;try{let sc=null;
+    if(window.SCAN&&!/^rmscan_/i.test(fl.name||'')){sc=await SCAN.editor(fl);if(!sc)return}
+    if(!sc)sc=(await shrink(fl,2200,.92)).canvas;
+    const k=Math.min(1,1100/Math.max(sc.width,sc.height)),sm=document.createElement('canvas');sm.width=Math.round(sc.width*k);sm.height=Math.round(sc.height*k);sm.getContext('2d').drawImage(sc,0,0,sm.width,sm.height);
+    draft._imgs.push(sm.toDataURL('image/jpeg',.72));draftSave(true);big={canvas:sc};lastView='';render(true)}catch{toast('No se pudo leer la imagen');return}
   const o=()=>$('#ocr');const set=m=>{const el=o();if(el)el.textContent=m};
   const first=draft._imgs.length===1||!draft.monto;let n=0;const fuentes=[];
   set('Buscando el timbre electrónico…');await new Promise(r=>setTimeout(r,30));
@@ -208,7 +213,7 @@ function parseDoc(t){const T=t.replace(/[|]/g,' ').replace(/[“”]/g,'"');cons
   const K=[['Combustible',/COPEC|SHELL|PETROBRAS|ARAMCO|ENEX|COMBUSTIBLE|BENCINA|DIESEL|PETROLEO|GASOLINA|\bLTS?\b|LITROS/],['Peaje',/PEAJE|AUTOPISTA|RUTA DEL|RUTA 5|\bTAG\b|COSTANERA|VESPUCIO|CONCESION|PLAZA DE PEAJE|TELEPEAJE/],['Pasaje',/TURBUS|TUR BUS|PULLMAN|LATAM|JETSMART|SKY AIRLINE|PASAJE|BUSES|TERMINAL|UBER|CABIFY|DIDI|TAXI|EFE\b|TREN/],['Estacionamiento',/ESTACIONAMIENTO|PARKING|PARQUIMETRO|SABA/],['Alojamiento',/HOTEL|HOSTAL|HOSPEDAJE|CABA[ÑN]A|APART|MOTEL/],['Librería',/LIBRER|PAPELER|FOTOCOPIA|IMPRESI|TONER|CUADERNO/],['Alimentación',/RESTAUR|CAFE|CAFÉ|FOOD|SUSHI|PIZZA|ALMUERZO|COMIDA|PANADER|FUENTE DE SODA|COLACI|MENU|MENÚ|BEBIDA|EMPANADA|SANDWICH/]];
   for(const [c,re] of K)if(re.test(U)&&S.cfg.cats.some(x=>x.n===c)){v.cat=c;break}
   return v}
-$('#file').onchange=$('#cam').onchange=e=>{const fl=e.target.files[0];e.target.value='';fl&&takeFile(fl)};
+$('#file').onchange=$('#cam').onchange=async e=>{const fs=[...e.target.files];e.target.value='';for(const fl of fs){if(!draft)break;await takeFile(fl)}};
 
 /* ---------- carga de cartera y cobranza ---------- */
 async function upFile(kind,fl){if(!fl)return;toast('Leyendo '+fl.name+'…');
@@ -468,7 +473,7 @@ addEventListener('hashchange',()=>{lastView='';render(true);const sc=$('#scrolle
 
 /* ---------- arranque ---------- */
 load();applyZoom();draftLoad().finally(()=>{render(true);loadData().then(()=>{if(cur()!=='nueva'){lastView='';render(true)}})});
-const APPV='11';
+const APPV='12';
 /* actualización: busca versión nueva al abrir y recarga una vez cuando llega */
 if(!NATIVO&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
   let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}

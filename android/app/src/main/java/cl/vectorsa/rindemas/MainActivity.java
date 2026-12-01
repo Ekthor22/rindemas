@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -28,8 +29,14 @@ import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewFeature;
 
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;
+
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.List;
 import java.io.OutputStream;
 
 /**
@@ -44,6 +51,7 @@ public class MainActivity extends Activity {
     private static final String INICIO = "https://appassets.androidplatform.net/assets/www/index.html";
     private static final int REQ_ARCHIVO = 11;
     private static final int REQ_CAMARA = 12;
+    private static final int REQ_ESCANER = 13;
 
     private WebView web;
     private ValueCallback<Uri[]> archivoCallback;
@@ -100,7 +108,7 @@ public class MainActivity extends Activity {
                 boolean imagen = false;
                 String[] tipos = params.getAcceptTypes();
                 if (tipos != null) for (String t : tipos) if (t != null && t.startsWith("image")) imagen = true;
-                if (imagen && params.isCaptureEnabled()) return abrirCamara();
+                if (imagen && params.isCaptureEnabled()) return abrirEscaner();
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType(imagen ? "image/*" : "*/*");
@@ -118,6 +126,61 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Puente(), "AndroidBridge");
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(INICIO);
+    }
+
+    /**
+     * Escáner de documentos de Google (como CamScanner): detecta los bordes, endereza, quita sombras y
+     * permite filtros y varias páginas. Si no está disponible (sin Google Play services), usa la cámara normal.
+     */
+    private boolean abrirEscaner() {
+        try {
+            GmsDocumentScannerOptions op = new GmsDocumentScannerOptions.Builder()
+                    .setGalleryImportAllowed(true)
+                    .setPageLimit(4)
+                    .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                    .build();
+            GmsDocumentScanning.getClient(op).getStartScanIntent(this)
+                    .addOnSuccessListener(is -> {
+                        try {
+                            startIntentSenderForResult(is, REQ_ESCANER, null, 0, 0, 0);
+                        } catch (IntentSender.SendIntentException e) {
+                            abrirCamara();
+                        }
+                    })
+                    .addOnFailureListener(e -> {
+                        aviso("Escáner no disponible: se abre la cámara");
+                        abrirCamara();
+                    });
+            return true;
+        } catch (Throwable t) {
+            return abrirCamara();
+        }
+    }
+
+    /** Copia las páginas escaneadas a la caché como rmscan_*.jpg (la página sabe que ya vienen recortadas). */
+    private Uri[] paginasEscaneadas(Intent data) {
+        GmsDocumentScanningResult r = GmsDocumentScanningResult.fromActivityResultIntent(data);
+        if (r == null || r.getPages() == null || r.getPages().isEmpty()) return null;
+        List<GmsDocumentScanningResult.Page> pags = r.getPages();
+        File dir = new File(getCacheDir(), "fotos");
+        if (!dir.exists() && !dir.mkdirs()) return null;
+        Uri[] out = new Uri[pags.size()];
+        long t = System.currentTimeMillis();
+        for (int i = 0; i < pags.size(); i++) {
+            File f = new File(dir, "rmscan_" + t + "_" + (i + 1) + ".jpg");
+            try (InputStream in = getContentResolver().openInputStream(pags.get(i).getImageUri());
+                 FileOutputStream fo = new FileOutputStream(f)) {
+                if (in == null) return null;
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+            } catch (Exception e) {
+                return null;
+            }
+            out[i] = FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+        }
+        return out;
     }
 
     /** Cámara del teléfono: la foto queda en la caché de la app y se entrega a la página. */
@@ -145,7 +208,9 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (archivoCallback == null) return;
         Uri[] res = null;
-        if (requestCode == REQ_CAMARA) {
+        if (requestCode == REQ_ESCANER) {
+            if (resultCode == RESULT_OK && data != null) res = paginasEscaneadas(data);
+        } else if (requestCode == REQ_CAMARA) {
             if (resultCode == RESULT_OK && fotoArchivo != null && fotoArchivo.length() > 0) res = new Uri[]{fotoUri};
         } else if (requestCode == REQ_ARCHIVO && resultCode == RESULT_OK && data != null) {
             ClipData clip = data.getClipData();
